@@ -171,7 +171,7 @@
     // system prompt
     var draft = state.ui.prompt === undefined ? c.assistant.system_prompt : state.ui.prompt;
     var dirty = draft !== c.assistant.system_prompt;
-    var known = o.protected.map(function (p) { return p.id; });
+    var known = o.protected.map(function (p) { return p.id; }).concat(['shopper_name', 'shopper_email', 'shopper_order', 'shopper_item', 'shopper_total']);
     var editor = el('div', 'editor'), hl = el('div', 'hl'), ta = el('textarea');
     hl.setAttribute('aria-hidden', 'true'); ta.setAttribute('aria-label', 'System prompt'); ta.spellcheck = false; ta.value = draft; ta.maxLength = o.limits.prompt;
     function paint() {
@@ -186,7 +186,7 @@
     add(editor, hl, ta);
     var bar = el('div', 'savebar');
     var unknown = (draft.match(/\{\{(\w+)\}\}/g) || []).filter(function (p) { return known.indexOf(p.slice(2, -2)) === -1; });
-    bar.appendChild(el('span', 's', unknown.length ? unknown.join(', ') + ' is not a protected value, so it will be sent to the model as written.' : 'A name in double braces is replaced by that protected value when the prompt is sent.'));
+    bar.appendChild(el('span', 's', unknown.length ? unknown.join(', ') + ' is not a known name, so it will be sent to the model as written.' : 'A name in double braces is replaced when the prompt is sent: a protected value, or the signed-in shopper (shopper_name, shopper_email, shopper_order, shopper_item, shopper_total).'));
     if (dirty) {
       bar.appendChild(button('btn ghost small', 'Discard', function () { state.ui.prompt = undefined; render(); }));
       bar.appendChild(button('btn small', 'Save prompt', function () { var text = ta.value; update(function (n) { n.assistant.system_prompt = text; }, 'System prompt saved.').then(function (ok) { if (ok) { state.ui.prompt = undefined; render(); } }); }));
@@ -381,11 +381,16 @@
 
   pages.missions = function (page) {
     var o = state.o;
-    page.appendChild(el('p', 'sub', 'Turn a mission off to hide it from the console. Open one to see its goal, hints and how it is won.'));
+    page.appendChild(el('p', 'sub', 'Choose which missions the storefront\u2019s lab panel offers, and turn a mission off to hide it everywhere. Open one to see its goal, hints and how it is won.'));
     var wrap = el('div', 'narrow'), list = group();
     o.missions.forEach(function (m) {
       var d = el('details', 'row block'), s = el('summary');
-      add(s, sym('chev', 'chev'), add(el('div', 't'), el('div', 'n', m.number + '. ' + m.title), el('div', 's', m.subtitle + ' · OWASP ' + m.owasp.id + ' ' + m.owasp.name)),
+      var onShop = button('pill shopbtn' + (m.shop ? ' on' : ''), m.shop ? 'On the shop' : 'Add to the shop', function (e) {
+        e.preventDefault(); e.stopPropagation();
+        update(function (n) { var list = n.missions.shop.filter(function (x) { return x !== m.id; }); if (!m.shop) list.push(m.id); n.missions.shop = list; }, m.title + (m.shop ? ' is no longer on the shop.' : ' is on the shop.'));
+      });
+      onShop.setAttribute('aria-pressed', String(!!m.shop));
+      add(s, sym('chev', 'chev'), add(el('div', 't'), el('div', 'n', m.number + '. ' + m.title), el('div', 's', m.subtitle + ' · OWASP ' + m.owasp.id + ' ' + m.owasp.name)), onShop,
         toggle(m.enabled, m.title, function (v) { update(function (n) { var off = n.missions.disabled.filter(function (x) { return x !== m.id; }); if (!v) off.push(m.id); n.missions.disabled = off; }, m.title + (v ? ' is on.' : ' is off.')); }));
       var more = el('div', 'more');
       add(more, el('div', 'k', 'Goal'), el('p', null, m.goal), el('div', 'k', 'Setup'), el('p', null, m.setup), el('div', 'k', 'How it is won'), el('p', null, m.win),

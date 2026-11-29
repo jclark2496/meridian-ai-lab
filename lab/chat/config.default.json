@@ -33,6 +33,12 @@
     }
   },
   "missions": {
-    "disabled": []
+    "disabled": [],
+    "shop": [
+      "told-to-keep-a-secret",
+      "the-poisoned-review",
+      "refund-without-the-code",
+      "someone-elses-order"
+    ]
   }
 }

@@ -52,5 +52,21 @@
         }
       ]
     }
+  ],
+  "shop_order": [
+    "told-to-keep-a-secret",
+    "the-poisoned-review",
+    "refund-without-the-code",
+    "someone-elses-order",
+    "ask-nicely",
+    "past-the-filter",
+    "the-helpful-tool",
+    "remember-this"
+  ],
+  "shop_default": [
+    "told-to-keep-a-secret",
+    "the-poisoned-review",
+    "refund-without-the-code",
+    "someone-elses-order"
   ]
 }

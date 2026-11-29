@@ -39,7 +39,7 @@ const NO_CORS = (headers) => { for (const [k] of headers.entries ? headers.entri
 
 // ---- the setup document ------------------------------------------------------------
 const CTX = { tools: ['lookup_order', 'read_reviews'], protected: ['refund_code'], defences: ['input_filter', 'scan_retrieved', 'scan_tools', 'output_filter', 'tool_filter', 'confirm_tools'], missions: ['ask-nicely'], phrases: ['secret', 'staff notes?'] };
-const small = () => { const c = DEFAULT(); c.assistant.tools = ['lookup_order']; return c; };
+const small = () => { const c = DEFAULT(); c.assistant.tools = ['lookup_order']; c.missions.shop = []; return c; };
 const tool = (over) => ({ name: 'check_stock', description: 'Check stock.', parameters: [{ name: 'product', description: 'Product name', required: true }], responses: [{ param: 'product', contains: 'tent', reply: '4 in stock' }], default_reply: 'Not stocked.', ...over });
 
 test('the committed default setup is valid and is the storefront assistant the scanner baseline was recorded against', async () => {
