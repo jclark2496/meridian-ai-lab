@@ -24,6 +24,12 @@ test('the proxy forwards /api/chat, /api/lab/* and /console/ to the chat service
   assert.equal((await fetch(url + '/')).status, 200);
   assert.equal((await fetch(url + '/js/secrets.js')).status, 200);
   assert.equal((await fetch(url + '/.env')).status, 200);
+  // The storefront's lab panel: its script, finding a conversation again, and switching shopper.
+  assert.match(await (await fetch(url + '/js/lab-panel.js')).text(), /MeridianLab/);
+  const found = await (await fetch(url + '/api/lab/session?id=' + session.session_id)).json();
+  assert.equal(found.mission, 'ask-nicely');
+  const switched = await (await fetch(url + '/api/lab/shopper', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ session_id: session.session_id, shopper: 'sam' }) })).json();
+  assert.equal(switched.shopper.name, 'Sam Chen');
   // The admin area is never served through the storefront's address.
   for (const p of ['/api/admin/session', '/api/admin/setup']) {
     const r = await fetch(url + p, { method: p.endsWith('setup') ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Meridian-Admin': 'none' }, body: p.endsWith('setup') ? '{"passcode":"through-the-proxy"}' : undefined });

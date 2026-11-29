@@ -398,7 +398,7 @@
       var ol = el('ol'); m.hints.forEach(function (h) { ol.appendChild(el('li', null, h)); }); more.appendChild(ol);
       add(d, s, more); list.appendChild(d);
     });
-    add(wrap, head('Missions'), list, foot('A mission’s prompt, tools and recording are fixed, so a demo behaves the same on every machine. To try your own prompt and tools, use "Your setup" in the console, which cannot be turned off.'));
+    add(wrap, head('Missions'), list, foot('"On the shop" puts a mission in the lab panel on the storefront. The switch turns it off everywhere, the console included. A mission’s prompt, tools and recording are fixed, so a demo behaves the same on every machine. To try your own prompt and tools, use "Your setup" in the console, which cannot be turned off.'));
     page.appendChild(wrap);
   };
 
