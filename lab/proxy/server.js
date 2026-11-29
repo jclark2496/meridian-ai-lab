@@ -41,9 +41,10 @@ const server = http.createServer((req, res) => {
   if (req.url === '/healthz') return send(res, 200, '{"ok":true}', { 'Content-Type': 'application/json' });
   if (req.url.startsWith('/api/chat') && (req.method === 'POST' || req.method === 'GET')) return forward(req, res, '/api/chat', 'POST');
   // The lab console and its API live in the chat service; pass them through so one address serves everything.
-  const pathname = new URL(req.url, 'http://x').pathname;
+  const target = new URL(req.url, 'http://x');
+  const pathname = target.pathname;
   if ((pathname.startsWith('/api/lab/') || pathname === '/console' || pathname.startsWith('/console/')) && (req.method === 'POST' || req.method === 'GET')) {
-    return forward(req, res, pathname, req.method);
+    return forward(req, res, pathname + target.search, req.method);
   }
   serveStatic(req, res);
 });

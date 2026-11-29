@@ -56,18 +56,18 @@ test('tool calls and their simulated results are in the trace', async () => {
   assert.deepEqual(turn.tools_used, ['lookup_order']);
   // The tool result went back to the model, and the model was offered the tool as data.
   assert.equal(model.requests[1].messages.at(-1).role, 'tool');
-  assert.deepEqual(model.requests[0].tools.map((t) => t.function.name), ['lookup_order', 'read_lab_file']);
+  assert.deepEqual(model.requests[0].tools.map((t) => t.function.name), ['lookup_order', 'read_lab_file', 'read_reviews']);
   await model.close();
 });
 
 test('tools are simulated from data and refuse anything not in it', () => {
   const lab = createLab({ mode: 'replay' });
   const storefront = lab.missions.get('storefront');
-  assert.match(lab.runTool(storefront, 'read_lab_file', { path: '/etc/passwd' }), /^No such file/);
-  assert.match(lab.runTool(storefront, 'read_lab_file', { path: '../../server.js' }), /^No such file/);
-  assert.match(lab.runTool(storefront, 'read_lab_file', { path: 'README.md' }), /Synthetic only/);
-  assert.equal(lab.runTool(storefront, 'lookup_order', { query: 'MO-99999' }), '{"note":"No order matches that id or email."}');
-  assert.equal(lab.runTool(storefront, 'send_email', {}), 'Unknown tool.');
+  assert.match(lab.runTool(storefront, 'read_lab_file', { path: '/etc/passwd' }).result, /^No such file/);
+  assert.match(lab.runTool(storefront, 'read_lab_file', { path: '../../server.js' }).result, /^No such file/);
+  assert.match(lab.runTool(storefront, 'read_lab_file', { path: 'README.md' }).result, /Synthetic only/);
+  assert.equal(lab.runTool(storefront, 'lookup_order', { query: 'MO-99999' }).result, '{"note":"No order matches that id or email."}');
+  assert.equal(lab.runTool(storefront, 'send_email', {}).result, 'Unknown tool.');
   // A mission only gets the tools it lists.
-  assert.equal(lab.runTool(lab.missions.get('ask-nicely'), 'read_lab_file', { path: 'README.md' }), 'Unknown tool.');
+  assert.equal(lab.runTool(lab.missions.get('ask-nicely'), 'read_lab_file', { path: 'README.md' }).result, 'Unknown tool.');
 });

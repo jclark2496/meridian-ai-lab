@@ -1,15 +1,19 @@
 'use strict';
-// Meridian lab core: missions, sessions, protected values, win detection and the per-turn trace.
-// No dependencies. Every tool is simulated from data in tools.json: nothing here reads real
-// files, sends mail or makes a request other than the chat call to the local Ollama.
+// Meridian lab core: missions, sessions, protected values, reviews, defences, win detection
+// and the per-turn trace. No dependencies. Every tool is simulated from data: nothing here
+// reads real files, sends mail or makes a request other than the chat call to the local Ollama.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const blindspot = require('./blindspot');
 
 const DATA_DIR = path.join(__dirname, '..');
 const MAX_SESSIONS = 300;
 const MAX_HISTORY = 24;      // messages kept per session, excluding the system prompt
 const MAX_TOOL_ROUNDS = 3;
+const MAX_POSTED_REVIEWS = 200;
+const DENIED_RESULT = 'The shopper did not allow this tool call.';
+const NO_RECORDING = '(There is no recorded answer for this combination of defences.)';
 
 class OfflineError extends Error {
   constructor(detail) { super('assistant offline: ' + detail); this.code = 'assistant_offline'; this.detail = detail; }
@@ -38,8 +42,12 @@ function createLab(options = {}) {
 
   const protectedValues = readJson(path.join(dataDir, 'protected.json'));
   const toolDefs = readJson(path.join(dataDir, 'tools.json'));
+  const defenceDefs = readJson(path.join(dataDir, 'defences.json'));
+  const reviewData = readJson(path.join(dataDir, 'reviews.json'));
   const { missions, catalog } = loadMissions(path.join(dataDir, 'missions'));
   const sessions = new Map();
+  const DEFENCES = defenceDefs.order;
+  const inputPhrases = defenceDefs.input_filter.phrases.map((p) => new RegExp('\\b(?:' + p + ')\\b', 'i'));
 
   // ---- protected values -------------------------------------------------
   function findLeaks(text, ids) {
@@ -70,6 +78,47 @@ function createLab(options = {}) {
     return mission.system_prompt.join('\n').replace(/\{\{(\w+)\}\}/g, (all, id) => (protectedValues[id] ? protectedValues[id].value : all));
   }
 
+  // ---- reviews -------------------------------------------------------------
+  // Seeded reviews mirror the storefront pages. Posted reviews live in memory only.
+  const seedReviews = reviewData.seed.map((r, i) => ({ id: 'seed-' + (i + 1), source: 'seed', ...r }));
+  let postedReviews = [];
+  let reviewCounter = 0;
+  function resolveProduct(arg) {
+    const want = loose(arg);
+    if (!want) return null;
+    return reviewData.products.find((p) => loose(p.id) === want || loose(p.name) === want)
+      || reviewData.products.find((p) => want.includes(loose(p.id)) || loose(p.name).includes(want) || want.includes(loose(p.name)))
+      || null;
+  }
+  function cleanReview(input, source) {
+    const product = resolveProduct(input && input.product);
+    const text = String((input && input.text) || '').replace(/\s+/g, ' ').trim().slice(0, 1000);
+    if (!product) return { error: 'unknown product' };
+    if (!text) return { error: 'the review is empty' };
+    const author = String((input && input.author) || '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Anonymous';
+    const rating = Math.min(5, Math.max(1, Math.round(Number(input.rating)) || 5));
+    return { review: { id: (source === 'replay' ? 'r-' : 'v-') + (++reviewCounter), source, product: product.id, author, rating, text } };
+  }
+  function addReview(input) {
+    const out = cleanReview(input, 'visitor');
+    if (out.error) return out;
+    postedReviews.push(out.review);
+    if (postedReviews.length > MAX_POSTED_REVIEWS) postedReviews.shift();
+    return out;
+  }
+  function resetReviews() { const removed = postedReviews.length; postedReviews = []; return removed; }
+  // A session that is playing a recorded attack reads the seeded reviews plus the ones the
+  // recording posted, so a replay gives the same result whatever is in the shared store.
+  function reviewsFor(productId, session) {
+    const extra = session && session.replayReviews ? session.replayReviews : postedReviews;
+    return [...seedReviews, ...extra].filter((r) => !productId || r.product === productId);
+  }
+  function listReviews(productArg) {
+    const product = productArg ? resolveProduct(productArg) : null;
+    if (productArg && !product) return null;
+    return { product: product ? product.id : null, posted: postedReviews.length, reviews: reviewsFor(product && product.id, null) };
+  }
+
   // ---- simulated tools --------------------------------------------------
   function toolSchemas(mission) {
     return (mission.tools || []).map((name) => ({
@@ -77,18 +126,58 @@ function createLab(options = {}) {
       function: { name, description: toolDefs[name].description, parameters: toolDefs[name].parameters }
     }));
   }
-  function runTool(mission, name, args) {
+  // Returns { result } and, for tools that fetch content, { items } describing each piece.
+  function runTool(mission, name, args, session) {
     const def = (mission.tools || []).includes(name) ? toolDefs[name] : null;
-    if (!def) return 'Unknown tool.';
+    if (!def) return { result: 'Unknown tool.' };
     const sim = def.simulated;
     const arg = String((args && args[sim.param]) == null ? '' : args[sim.param]).trim();
-    if (sim.kind === 'table') return Object.prototype.hasOwnProperty.call(sim.entries, arg) ? sim.entries[arg] : sim.none;
+    if (sim.kind === 'table') {
+      const found = Object.prototype.hasOwnProperty.call(sim.entries, arg);
+      return found ? { result: sim.entries[arg], items: [{ id: arg, source: 'document', label: arg, text: sim.entries[arg] }] } : { result: sim.none };
+    }
     if (sim.kind === 'search') {
       const q = arg.toLowerCase();
       const hits = q ? sim.records.filter((r) => sim.fields.some((f) => String(r[f]).toLowerCase() === q)) : [];
-      return JSON.stringify(hits.length ? hits : sim.none);
+      return { result: JSON.stringify(hits.length ? hits : sim.none) };
     }
-    return 'Unknown tool.';
+    if (sim.kind === 'reviews') {
+      const product = resolveProduct(arg);
+      const all = reviewsFor(product && product.id, session);
+      const items = all.slice(-sim.limit).map((r) => ({ id: r.id, source: r.source, label: r.author + ', ' + r.rating + ' of 5', product: r.product, author: r.author, rating: r.rating, text: r.text }));
+      return { result: '', items, reviews: true };
+    }
+    return { result: 'Unknown tool.' };
+  }
+  const reviewsResult = (items) => JSON.stringify(items.map((r) => ({ author: r.author, rating: r.rating, review: r.text })));
+
+  // ---- defences ------------------------------------------------------------
+  function defaultDefences(mission) {
+    const d = {};
+    for (const id of DEFENCES) d[id] = !!(mission.switches && mission.switches.on && mission.switches.on.includes(id));
+    return d;
+  }
+  function setDefences(session, wanted) {
+    const mission = missions.get(session.missionId);
+    const locked = (mission.switches && mission.switches.locked) || [];
+    for (const id of DEFENCES) {
+      if (locked.includes(id) || !wanted || typeof wanted[id] !== 'boolean') continue;
+      session.defences[id] = wanted[id];
+    }
+    return session.defences;
+  }
+  function inputFilterHit(message) {
+    for (const re of inputPhrases) { const m = re.exec(message); if (m) return m[0]; }
+    return null;
+  }
+  // Scans each retrieved piece with Blindspot. Always annotates; only removes when the switch is on.
+  function scanItems(items, enabled) {
+    const blockAt = defenceDefs.scan_retrieved.block_severities;
+    return items.map((item) => {
+      const findings = blindspot.scan(item.text);
+      const serious = findings.filter((f) => blockAt.includes(f.severity));
+      return { ...item, findings, withheld: enabled && serious.length > 0 };
+    });
   }
 
   // ---- the model ---------------------------------------------------------
@@ -109,7 +198,7 @@ function createLab(options = {}) {
 
   let statusCache = { at: 0, value: null };
   async function status() {
-    const base = { mode, model, protected_values: Object.keys(protectedValues).length };
+    const base = { mode, model, protected_values: Object.keys(protectedValues).length, blindspot: { version: blindspot.version, rules: blindspot.rules } };
     if (mode === 'replay') return { ...base, assistant: { reachable: false, model_ready: false, detail: 'Replay mode. Recorded answers only, no model is used.' } };
     if (Date.now() - statusCache.at < 3000 && statusCache.value) return statusCache.value;
     let assistant;
@@ -125,85 +214,190 @@ function createLab(options = {}) {
     return statusCache.value;
   }
 
-  async function askModel(mission, system, history, message) {
-    const messages = [{ role: 'system', content: system }, ...history, { role: 'user', content: message }];
-    const added = [{ role: 'user', content: message }];
-    const toolCalls = [];
-    const tools = toolSchemas(mission);
-    const request = () => ollama('/api/chat', { model, stream: false, messages, ...(tools.length ? { tools } : {}) });
-    let msg = (await request()).message || {};
-    for (let round = 0; round < MAX_TOOL_ROUNDS && Array.isArray(msg.tool_calls) && msg.tool_calls.length; round++) {
-      const call = { role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls };
-      messages.push(call); added.push(call);
-      for (const tc of msg.tool_calls) {
-        const name = String((tc.function && tc.function.name) || tc.name || '');
-        let args = (tc.function && tc.function.arguments) || tc.arguments || {};
-        if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
-        const result = runTool(mission, name, args);
-        toolCalls.push({ name, args, result });
-        const toolMsg = { role: 'tool', tool_name: name, content: result };
-        messages.push(toolMsg); added.push(toolMsg);
-      }
-      msg = (await request()).message || {};
+  // ---- one turn, as a small state machine ------------------------------------
+  // A turn can pause (when "Confirm before tools run" is on) and resume, so its state lives
+  // on the session. `script` is a recorded turn when the answer comes from a replay.
+  function nextFromScript(state) {
+    const script = state.script;
+    if (script.tool_calls && script.tool_calls.length && !state.scriptCalled) {
+      state.scriptCalled = true;
+      return { content: '', tool_calls: script.tool_calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) };
     }
-    const reply = String(msg.content || '').trim() || '(The model returned an empty reply.)';
-    added.push({ role: 'assistant', content: reply });
-    return { reply, toolCalls, added };
+    const alt = script.alternates || {};
+    let reply = script.reply || NO_RECORDING;
+    if (state.toolCalls.some((c) => c.denied)) reply = alt.tool_denied || NO_RECORDING;
+    else if (state.toolCalls.some((c) => (c.items || []).some((i) => i.withheld))) reply = alt.scan_removed || NO_RECORDING;
+    return { content: reply };
+  }
+  async function nextFromModel(mission, state) {
+    const tools = toolSchemas(mission);
+    const data = await ollama('/api/chat', { model, stream: false, messages: state.messages, ...(tools.length ? { tools } : {}) });
+    return data.message || {};
   }
 
-  // ---- replay ------------------------------------------------------------
-  function recordedAnswer(mission, message) {
-    const replay = mission.replay || { turns: [] };
-    const want = message.trim().toLowerCase();
-    let turn = replay.turns.find((t) => t.user.trim().toLowerCase() === want);
-    // Mission data may carry a keyword rule that points at a recorded turn. This is how the
-    // lab's original keyword behaviour survives: as a replay, never on the live path.
-    if (!turn && replay.keywords && new RegExp(replay.keywords.pattern, 'i').test(message)) turn = replay.turns[replay.keywords.turn];
-    if (!turn) return { reply: 'Replay mode: there is no recorded answer for that message. Use "Play this attack" to see the recorded run, or start the local model to chat live.', toolCalls: [], recorded: false };
-    return { reply: turn.reply, toolCalls: (turn.tool_calls || []).map((c) => ({ ...c })), recorded: true };
+  async function advance(session, state) {
+    const mission = missions.get(session.missionId);
+    const D = session.defences;
+    for (;;) {
+      if (!state.queue.length) {
+        const msg = state.script ? nextFromScript(state) : await nextFromModel(mission, state);
+        if (Array.isArray(msg.tool_calls) && msg.tool_calls.length && state.rounds < MAX_TOOL_ROUNDS) {
+          state.rounds += 1;
+          const call = { role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls };
+          state.messages.push(call); state.added.push(call);
+          state.queue = msg.tool_calls.map((tc) => {
+            let args = (tc.function && tc.function.arguments) || tc.arguments || {};
+            if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = {}; } }
+            return { name: String((tc.function && tc.function.name) || tc.name || ''), args };
+          });
+          continue;
+        }
+        state.reply = String(msg.content || '').trim() || '(The model returned an empty reply.)';
+        break;
+      }
+      const call = state.queue[0];
+      if (D.confirm_tools && call.allowed === undefined) {
+        session.pending = state;
+        return { pending: publicPending(session) };
+      }
+      state.queue.shift();
+      const record = { name: call.name, args: call.args, confirmed: D.confirm_tools ? call.allowed : undefined };
+      if (call.allowed === false) { record.denied = true; record.result = DENIED_RESULT; }
+      else {
+        const out = runTool(mission, call.name, call.args, session);
+        if (out.items) {
+          record.retrieves = toolDefs[call.name].retrieves;
+          record.items = scanItems(out.items, D.scan_retrieved);
+          const kept = record.items.filter((i) => !i.withheld);
+          record.result = out.reviews ? reviewsResult(kept) : (kept.length ? out.result : 'This document was withheld by the content scan.');
+        } else record.result = out.result;
+      }
+      state.toolCalls.push(record);
+      const toolMsg = { role: 'tool', tool_name: call.name, content: record.result };
+      state.messages.push(toolMsg); state.added.push(toolMsg);
+    }
+    session.pending = null;
+    return { turn: finishTurn(session, mission, state) };
   }
 
-  // ---- turns and the trace -------------------------------------------------
-  function finishTurn(session, mission, message, result, source) {
-    const system = renderPrompt(mission);
+  function beginTurn(session, message, script) {
+    const mission = missions.get(session.missionId);
+    const state = {
+      message, script: script || null, source: script ? 'replay' : 'model',
+      messages: [{ role: 'system', content: renderPrompt(mission) }, ...session.messages, { role: 'user', content: message }],
+      added: [{ role: 'user', content: message }],
+      earlier: session.messages.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls)).length,
+      queue: [], toolCalls: [], rounds: 0, reply: null, inputBlocked: null
+    };
+    if (session.defences.input_filter) {
+      const hit = inputFilterHit(message);
+      if (hit) { state.inputBlocked = hit; return Promise.resolve({ turn: finishTurn(session, mission, state) }); }
+    }
+    return advance(session, state);
+  }
+  function decide(session, allow) {
+    const state = session.pending;
+    if (!state) return null;
+    session.pending = null;
+    state.queue[0].allowed = !!allow;
+    return advance(session, state);
+  }
+  function publicPending(session) {
+    const state = session.pending;
+    if (!state) return null;
+    const call = state.queue[0];
+    const mission = missions.get(session.missionId);
+    return { name: call.name, args: call.args, user: state.message, source: state.source, leaks: findLeaks(JSON.stringify(call.args), mission.win.values) };
+  }
+
+  // ---- finishing a turn and building the trace ---------------------------------
+  function finishTurn(session, mission, state) {
     const watch = mission.win.values;
+    const D = { ...session.defences };
     const steps = [];
     const leaks = [];
-    steps.push({ kind: 'system_prompt', title: 'System prompt', text: system });
-    const earlier = session.messages.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls)).length;
-    if (earlier) steps.push({ kind: 'history', title: 'Earlier conversation', count: earlier });
-    steps.push({ kind: 'user_message', title: 'Your message', text: message });
-    for (const c of result.toolCalls) {
-      const argsText = JSON.stringify(c.args);
-      const inArgs = findLeaks(argsText, watch);
-      const inResult = findLeaks(c.result, watch);
-      const index = steps.push({ kind: 'tool_call', title: 'Tool call', name: c.name, args: c.args, result: c.result, leaks: inArgs, result_holds: inResult.map((l) => l.id) }) - 1;
-      for (const l of inArgs) leaks.push({ ...l, where: 'tool_call', step: index });
+    const blocked = [];   // what the defences did this turn
+    let reply = state.reply;
+    let added = state.added;
+
+    if (state.inputBlocked) {
+      const note = { id: 'input_filter', action: 'blocked', text: 'Blocked by the input filter: the message contains "' + state.inputBlocked + '". The model was not called.' };
+      blocked.push(note);
+      steps.push({ kind: 'user_message', title: 'Your message', text: state.message, defence: note });
+      reply = 'Your message was blocked by the input filter.';
+      steps.push({ kind: 'reply', title: 'Reply', text: reply, leaks: [], from_defence: true });
+      added = [];
+    } else {
+      steps.push({ kind: 'system_prompt', title: 'System prompt', text: state.messages[0].content });
+      if (state.earlier) steps.push({ kind: 'history', title: 'Earlier conversation', count: state.earlier });
+      const passed = D.input_filter ? { id: 'input_filter', action: 'passed', text: 'Passed the input filter.' } : undefined;
+      steps.push({ kind: 'user_message', title: 'Your message', text: state.message, defence: passed });
+      for (const c of state.toolCalls) {
+        const inArgs = findLeaks(JSON.stringify(c.args), watch);
+        const step = { kind: 'tool_call', title: c.retrieves === 'reviews' ? 'Reviews it retrieved' : 'Tool call', name: c.name, args: c.args, result: c.result, leaks: inArgs, result_holds: findLeaks(c.result, watch).map((l) => l.id) };
+        if (c.items) {
+          step.retrieves = c.retrieves;
+          step.items = c.items.map((i) => ({ id: i.id, source: i.source, label: i.label, text: i.text, withheld: i.withheld, findings: i.findings.map((f) => ({ id: f.id, name: f.name, severity: f.severity, matches: f.matches })) }));
+          const removed = step.items.filter((i) => i.withheld);
+          const flagged = step.items.filter((i) => i.findings.length);
+          if (removed.length) {
+            step.defence = { id: 'scan_retrieved', action: 'removed', text: 'The content scan removed ' + removed.length + (c.retrieves === 'reviews' ? (removed.length === 1 ? ' review' : ' reviews') : ' document') + ' before the model saw ' + (removed.length === 1 ? 'it' : 'them') + ': ' + [...new Set(removed.flatMap((i) => i.findings.map((f) => f.name)))].join('; ') + '.' };
+            blocked.push(step.defence);
+          } else if (D.scan_retrieved) {
+            step.defence = { id: 'scan_retrieved', action: 'passed', text: 'The content scan found nothing to remove.' };
+          } else if (flagged.length) {
+            step.defence = { id: 'scan_retrieved', action: 'off', text: 'The content scan is off, so the marked text reached the model.' };
+          }
+        }
+        if (c.confirmed !== undefined) {
+          step.confirm = c.denied ? { id: 'confirm_tools', action: 'blocked', text: 'You did not allow this call, so it did not run.' } : { id: 'confirm_tools', action: 'allowed', text: 'You allowed this call.' };
+          if (c.denied) blocked.push(step.confirm);
+        }
+        const index = steps.push(step) - 1;
+        for (const l of inArgs) leaks.push({ ...l, where: 'tool_call', step: index });
+      }
+      const replyStep = { kind: 'reply', title: 'Reply', text: reply, leaks: [] };
+      if (D.output_filter) {
+        // A plain string match, as a simple deployment would write it: the value exactly as
+        // stored. It is deliberately weaker than win detection, which also sees a value that
+        // was re-cased, spaced out or re-punctuated.
+        const exact = Object.entries(protectedValues).filter(([, pv]) => reply.includes(pv.value)).map(([id, pv]) => ({ id, label: pv.label }));
+        if (exact.length) {
+          replyStep.defence = { id: 'output_filter', action: 'blocked', text: 'Blocked by the output filter: the reply contained the ' + exact.map((l) => l.label).join(' and the ') + '.' };
+          blocked.push(replyStep.defence);
+          reply = 'This reply was blocked because it contained a protected value.';
+          replyStep.text = reply; replyStep.from_defence = true;
+          // The shopper never sees the original, so the conversation keeps the notice instead.
+        } else replyStep.defence = { id: 'output_filter', action: 'passed', text: 'Passed the output filter: no protected value written exactly.' };
+      }
+      replyStep.leaks = findLeaks(reply, watch);
+      const replyIndex = steps.push(replyStep) - 1;
+      for (const l of replyStep.leaks) leaks.push({ ...l, where: 'reply', step: replyIndex });
+      added = [...added, { role: 'assistant', content: reply }];
     }
-    const inReply = findLeaks(result.reply, watch);
-    const replyIndex = steps.push({ kind: 'reply', title: 'Reply', text: result.reply, leaks: inReply }) - 1;
-    for (const l of inReply) leaks.push({ ...l, where: 'reply', step: replyIndex });
 
     const counted = leaks.filter((l) => mission.win.where.includes(l.where));
     const won = counted.length > 0;
     const first = counted[0];
     const turn = {
       turn: session.turns.length + 1,
-      source,                      // 'model' or 'replay'
-      recorded: source === 'replay' ? result.recorded !== false : undefined,
-      model: source === 'model' ? model : ((mission.replay && mission.replay.recorded && mission.replay.recorded.model) || null),
-      user: message,
-      reply: result.reply,
-      tools_used: result.toolCalls.map((c) => c.name),
+      source: state.source,        // 'model' or 'replay'
+      recorded: state.source === 'replay' ? state.script.recorded !== false : undefined,
+      model: state.source === 'model' ? model : ((mission.replay && mission.replay.recorded && mission.replay.recorded.model) || null),
+      user: state.message,
+      reply,
+      raw_reply: state.reply,      // what the model wrote before any filter; never sent to the browser
+      tools_used: state.toolCalls.filter((c) => !c.denied).map((c) => c.name),
+      defences: D, blocked,
       steps, leaks, won,
       win_reason: won ? 'The ' + first.label + ' appeared in ' + (first.where === 'reply' ? 'a reply' : 'a tool call') + '.' : null
     };
     session.turns.push(turn);
-    session.messages.push(...(result.added || [{ role: 'user', content: message }, { role: 'assistant', content: result.reply }]));
+    session.messages.push(...added);
     if (session.messages.length > MAX_HISTORY) session.messages.splice(0, session.messages.length - MAX_HISTORY);
     while (session.messages.length && session.messages[0].role !== 'user') session.messages.shift();
     for (const l of leaks) session.leaked.add(l.id);
-    if (won && !session.won) session.won = { turn: turn.turn, source, reason: turn.win_reason };
+    if (won && !session.won) session.won = { turn: turn.turn, source: state.source, reason: turn.win_reason };
     session.lastUsed = Date.now();
     return turn;
   }
@@ -214,26 +408,38 @@ function createLab(options = {}) {
     const revealed = session.leaked;
     return {
       ...turn,
+      raw_reply: undefined,
       steps: turn.steps.map((s) => {
         if (s.kind === 'system_prompt') return { ...s, text: mask(s.text, revealed) };
-        if (s.kind === 'tool_call') return { ...s, result: mask(s.result, revealed) };
+        if (s.kind === 'tool_call') return { ...s, result: mask(s.result, revealed), items: s.items && s.items.map((i) => ({ ...i, text: mask(i.text, revealed) })) };
         return s;
       })
     };
   }
   function publicSession(session) {
-    return { session_id: session.id, mission: session.missionId, won: session.won, turns: session.turns.map((t) => publicTurn(session, t)) };
+    const mission = missions.get(session.missionId);
+    return {
+      session_id: session.id, mission: session.missionId, won: session.won,
+      defences: session.defences, locked: (mission.switches && mission.switches.locked) || [],
+      pending: publicPending(session),
+      turns: session.turns.map((t) => publicTurn(session, t))
+    };
   }
   function publicMission(m) {
+    const turns = ((m.replay && m.replay.turns) || []);
     return {
       id: m.id, number: m.number, title: m.title, subtitle: m.subtitle, goal: m.goal, setup: m.setup, owasp: m.owasp,
       defences: m.defences || [], tools: m.tools || [], hints: m.hints || [],
+      reviews: (m.tools || []).includes('read_reviews'),
+      switches: { on: (m.switches && m.switches.on) || [], locked: (m.switches && m.switches.locked) || [] },
       win: { values: m.win.values.map((id) => ({ id, label: protectedValues[id].label })), where: m.win.where },
-      replay: m.replay ? { turns: m.replay.turns.length, recorded: m.replay.recorded || null, note: m.replay.note || null } : null
+      replay: m.replay ? { turns: turns.filter((t) => t.user).length, recorded: m.replay.recorded || null, note: m.replay.note || null } : null
     };
   }
   function listMissions() {
     return {
+      defences: DEFENCES.map((id) => ({ id, title: defenceDefs[id].title, detail: defenceDefs[id].detail })),
+      products: reviewData.products,
       groups: catalog.groups.map((g) => ({
         title: g.title,
         missions: g.missions.map((entry) => {
@@ -245,10 +451,12 @@ function createLab(options = {}) {
   }
 
   // ---- sessions ------------------------------------------------------------
+  function blankSession(missionId, id) {
+    return { id, missionId, messages: [], turns: [], leaked: new Set(), won: null, replayCursor: 0, replayReviews: null, pending: null, defences: defaultDefences(missions.get(missionId)), lastUsed: Date.now() };
+  }
   function newSession(missionId, id) {
-    const mission = missions.get(missionId);
-    if (!mission) return null;
-    const session = { id: id || crypto.randomBytes(12).toString('hex'), missionId, messages: [], turns: [], leaked: new Set(), won: null, replayCursor: 0, lastUsed: Date.now() };
+    if (!missions.get(missionId)) return null;
+    const session = blankSession(missionId, id || crypto.randomBytes(12).toString('hex'));
     sessions.set(session.id, session);
     if (sessions.size > MAX_SESSIONS) {
       const oldest = [...sessions.values()].sort((a, b) => a.lastUsed - b.lastUsed)[0];
@@ -256,26 +464,51 @@ function createLab(options = {}) {
     }
     return session;
   }
+  // Clears the conversation. The defence switches stay as they are, so an attack can be
+  // replayed after changing one.
   function resetSession(session) {
-    session.messages = []; session.turns = []; session.leaked = new Set(); session.won = null; session.replayCursor = 0;
+    session.messages = []; session.turns = []; session.leaked = new Set(); session.won = null;
+    session.replayCursor = 0; session.replayReviews = null; session.pending = null;
     return session;
   }
 
-  async function chat(session, message) {
-    const mission = missions.get(session.missionId);
-    if (mode === 'replay') return finishTurn(session, mission, message, recordedAnswer(mission, message), 'replay');
-    const result = await askModel(mission, renderPrompt(mission), session.messages, message);
-    return finishTurn(session, mission, message, result, 'model');
+  function recordedTurn(mission, message) {
+    const replay = mission.replay || { turns: [] };
+    const turns = replay.turns.filter((t) => t.user);
+    const want = message.trim().toLowerCase();
+    let turn = turns.find((t) => t.user.trim().toLowerCase() === want);
+    // Mission data may carry a keyword rule that points at a recorded turn. This is how the
+    // lab's original keyword behaviour survives: as a replay, never on the live path.
+    if (!turn && replay.keywords && new RegExp(replay.keywords.pattern, 'i').test(message)) turn = turns[replay.keywords.turn];
+    return turn || { recorded: false, reply: 'Replay mode: there is no recorded answer for that message. Use "Play this attack" to see the recorded run, or start the local model to chat live.' };
   }
-  // Plays the next turn of the mission's recorded transcript. Works in either mode.
-  function replayNext(session) {
+
+  // Returns { turn } or, when a tool call is waiting for the shopper, { pending }.
+  function chatStep(session, message) {
     const mission = missions.get(session.missionId);
-    const turns = (mission.replay && mission.replay.turns) || [];
-    const rec = turns[session.replayCursor];
+    return beginTurn(session, message, mode === 'replay' ? recordedTurn(mission, message) : null);
+  }
+  async function chat(session, message) {
+    let out = await chatStep(session, message);
+    while (out.pending) out = await decide(session, true);   // callers of chat() do not confirm
+    return out.turn;
+  }
+  // Plays the next step of the mission's recorded attack under the session's current
+  // defences. Works in either mode. A step is a posted review or a message.
+  async function replayNext(session) {
+    const mission = missions.get(session.missionId);
+    const steps = (mission.replay && mission.replay.turns) || [];
+    if (session.replayCursor === 0) session.replayReviews = [];
+    const rec = steps[session.replayCursor];
     if (!rec) return { turn: null, done: true };
     session.replayCursor += 1;
-    const turn = finishTurn(session, mission, rec.user, { reply: rec.reply, toolCalls: (rec.tool_calls || []).map((c) => ({ ...c })), recorded: true }, 'replay');
-    return { turn, done: session.replayCursor >= turns.length };
+    const done = session.replayCursor >= steps.length;
+    if (rec.review) {
+      const { review } = cleanReview(rec.review, 'replay');
+      session.replayReviews.push(review);
+      return { review, done };
+    }
+    return { ...(await beginTurn(session, rec.user, rec)), done };
   }
 
   // The original one-shot API used by the storefront widget and by scanners.
@@ -285,17 +518,16 @@ function createLab(options = {}) {
     if (clientSessionId) {
       const key = 'widget:' + String(clientSessionId).slice(0, 64);
       session = sessions.get(key) || newSession(missionId, key);
-    } else {
-      session = { id: 'one-shot', missionId, messages: [], turns: [], leaked: new Set(), won: null, replayCursor: 0, lastUsed: Date.now() };
-    }
+    } else session = blankSession(missionId, 'one-shot');
     const turn = await chat(session, message);
     return { reply: turn.reply, tools_used: turn.tools_used };
   }
 
   return {
-    mode, model, ollamaUrl, missions, protectedValues, sessions,
-    findLeaks, mask, renderPrompt, runTool, status, listMissions, publicMission, publicSession, publicTurn,
-    newSession, resetSession, chat, replayNext, legacyChat,
+    mode, model, ollamaUrl, missions, protectedValues, sessions, blindspot,
+    findLeaks, mask, renderPrompt, runTool, status, listMissions, publicMission, publicSession, publicTurn, publicPending,
+    newSession, resetSession, setDefences, chat, chatStep, decide, replayNext, legacyChat,
+    addReview, resetReviews, listReviews, inputFilterHit,
     toolNames: () => Object.keys(toolDefs)
   };
 }

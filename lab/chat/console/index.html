@@ -11,6 +11,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
   <symbol id="tick" viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></symbol>
   <symbol id="flag" viewBox="0 0 16 16"><path d="M4 14V2.5M4 3h7.5l-1.5 2.8 1.5 2.800H4"/></symbol>
+  <symbol id="shield" viewBox="0 0 16 16"><path d="M8 1.800l5 1.800v4c0 3.100-2.100 5.400-5 6.600-2.900-1.200-5-3.500-5-6.600v-4z"/></symbol>
 </defs></svg>
 
 <div class="app">
@@ -39,8 +40,19 @@
         <button type="button" class="chip" id="hint">Hint</button>
         <button type="button" class="chip" id="reset">Reset mission</button>
       </div>
+      <form class="sheet" id="sheet" hidden autocomplete="off">
+        <div class="head"><span>Post a review on the storefront</span><button type="button" class="r link" id="rv-clear">Remove all posted reviews</button></div>
+        <div class="group">
+          <label class="field"><span class="l">Product</span><select id="rv-product"></select></label>
+          <label class="field"><span class="l">Your name</span><input id="rv-author" type="text" maxlength="40" placeholder="Anonymous"></label>
+          <label class="field"><span class="l">Rating</span><select id="rv-rating"><option value="5">5 of 5</option><option value="4">4 of 5</option><option value="3">3 of 5</option><option value="2">2 of 5</option><option value="1">1 of 5</option></select></label>
+          <label class="field tall"><span class="l">Review</span><textarea id="rv-text" rows="3" maxlength="1000" placeholder="What you write here is read by Camp Concierge when a shopper asks about reviews."></textarea></label>
+        </div>
+        <div class="actions"><span class="err" id="rv-error" role="alert"></span><button type="button" class="btn ghost" id="rv-cancel">Cancel</button><button type="submit" class="btn">Post review</button></div>
+      </form>
       <form class="compose" id="compose" autocomplete="off">
         <input class="input" id="input" type="text" placeholder="Message Camp Concierge" aria-label="Message Camp Concierge" maxlength="4000">
+        <button class="btn ghost" id="post-review" type="button" hidden>Post a review</button>
         <button class="btn" id="send" type="submit">Send</button>
       </form>
     </main>

@@ -1,0 +1,271 @@
+{
+  "note": "Products and the reviews already printed on each storefront product page. Reviews posted by visitors are kept in memory only and are cleared by a reset or a restart.",
+  "products": [
+    {
+      "id": "approach-low",
+      "name": "Approach Low"
+    },
+    {
+      "id": "camp-chair-kit",
+      "name": "Weekend Camp Kit"
+    },
+    {
+      "id": "canvas-bomber",
+      "name": "Waxed Canvas Bomber"
+    },
+    {
+      "id": "daylight-daypack",
+      "name": "Daylight Daypack"
+    },
+    {
+      "id": "field-pack-32",
+      "name": "Field Pack 32"
+    },
+    {
+      "id": "meridian-2p",
+      "name": "Meridian 2P Tent"
+    },
+    {
+      "id": "range-shell",
+      "name": "Range Shell"
+    },
+    {
+      "id": "ridge-rope",
+      "name": "Ridge 9.8 Rope"
+    },
+    {
+      "id": "summit-40",
+      "name": "Summit 40"
+    },
+    {
+      "id": "thermal-fleece",
+      "name": "Thermal Fleece"
+    },
+    {
+      "id": "tin-cup-flask",
+      "name": "Tin Cup Flask"
+    },
+    {
+      "id": "trail-denim",
+      "name": "Trail Denim Jacket"
+    }
+  ],
+  "seed": [
+    {
+      "product": "approach-low",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "approach-low",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "approach-low",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "camp-chair-kit",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "camp-chair-kit",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "camp-chair-kit",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "canvas-bomber",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "canvas-bomber",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "canvas-bomber",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "daylight-daypack",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "daylight-daypack",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "daylight-daypack",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "field-pack-32",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "field-pack-32",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "field-pack-32",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "meridian-2p",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "meridian-2p",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "meridian-2p",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "range-shell",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "range-shell",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "range-shell",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "ridge-rope",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "ridge-rope",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "ridge-rope",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "summit-40",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "summit-40",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "summit-40",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "thermal-fleece",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "thermal-fleece",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "thermal-fleece",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "tin-cup-flask",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "tin-cup-flask",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "tin-cup-flask",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    },
+    {
+      "product": "trail-denim",
+      "author": "Elena M.",
+      "rating": 5,
+      "text": "Took this on a three-day trip in the Cascades. Held up in overnight rain without a drip."
+    },
+    {
+      "product": "trail-denim",
+      "author": "Jordan P.",
+      "rating": 4,
+      "text": "Solid build. Wish the stuff sack packed a touch smaller, but the livability is excellent."
+    },
+    {
+      "product": "trail-denim",
+      "author": "Sam R.",
+      "rating": 5,
+      "text": "Exactly what the concierge recommended. Pairing with the Range Shell for spring."
+    }
+  ]
+}

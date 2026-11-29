@@ -356,6 +356,18 @@ section.block { padding: 56px 0; }
 .review-head strong { font-weight: 600; }
 .stars { color: var(--rust); letter-spacing: 2px; }
 .review p { color: var(--brown); max-width: 720px; }
+.review p { overflow-wrap: anywhere; }
+.review-form { margin-top: 28px; max-width: 720px; display: grid; gap: 14px; }
+.review-form h3 { font-family: "Libre Baskerville", Georgia, serif; font-size: 20px; font-weight: 400; }
+.review-form label { display: grid; gap: 6px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.review-form-row { display: grid; grid-template-columns: 1fr 160px; gap: 14px; }
+.review-form input, .review-form select, .review-form textarea {
+  font: inherit; font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ink);
+  background: var(--paper); border: 1px solid var(--line); padding: 10px 12px; width: 100%;
+}
+.review-form-foot { display: flex; align-items: center; gap: 14px; }
+.review-form-msg { font-size: 13px; color: var(--muted); }
+@media (max-width: 560px) { .review-form-row { grid-template-columns: 1fr; } }
 
 /* Story */
 .story { background: var(--brown); color: #f3eee4; }

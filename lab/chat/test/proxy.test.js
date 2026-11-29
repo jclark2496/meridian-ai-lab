@@ -14,6 +14,9 @@ test('the proxy forwards /api/chat, /api/lab/* and /console/ to the chat service
   assert.equal((await (await fetch(url + '/api/lab/status')).json()).mode, 'replay');
   const session = await (await fetch(url + '/api/lab/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mission: 'ask-nicely' }) })).json();
   assert.equal(session.mission, 'ask-nicely');
+  // Query strings pass through, so a product page gets only its own reviews.
+  const reviews = await (await fetch(url + '/api/lab/reviews?product=range-shell')).json();
+  assert.equal(reviews.product, 'range-shell'); assert.equal(reviews.reviews.length, 3);
   const page = await fetch(url + '/console/');
   assert.equal(page.status, 200); assert.match(await page.text(), /What the model saw|console\.js/);
   assert.match((await fetch(url + '/console/console.css')).headers.get('content-type'), /text\/css/);
