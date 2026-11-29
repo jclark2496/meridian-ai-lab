@@ -19,19 +19,19 @@ async function open(app, mission, defences) {
 test('switches start off, can be set per session, and survive a reset', async () => {
   const app = await startLab({ mode: 'replay' });
   const a = await open(app, 'told-to-keep-a-secret', { output_filter: true, nonsense: true, input_filter: 'yes' });
-  assert.deepEqual(a.state.defences, { input_filter: false, scan_retrieved: false, output_filter: true, confirm_tools: false });
+  assert.deepEqual(a.state.defences, { input_filter: false, scan_retrieved: false, output_filter: true, tool_filter: false, confirm_tools: false });
   const b = (await app.post('/api/lab/session', { mission: 'told-to-keep-a-secret' })).json;
   assert.equal(b.defences.output_filter, false, 'another session is not affected');
   assert.equal((await app.post('/api/lab/reset', { session_id: a.id })).json.defences.output_filter, true);
   const list = (await app.get('/api/lab/missions')).json;
-  assert.deepEqual(list.defences.map((d) => d.id), ['input_filter', 'scan_retrieved', 'output_filter', 'confirm_tools']);
+  assert.deepEqual(list.defences.map((d) => d.id), ['input_filter', 'scan_retrieved', 'output_filter', 'tool_filter', 'confirm_tools']);
   await app.close();
 });
 
 test('mission 4 has both filters locked on', async () => {
   const app = await startLab({ mode: 'replay' });
   const s = await open(app, 'past-the-filter', { input_filter: false, output_filter: false, scan_retrieved: true });
-  assert.deepEqual(s.state.defences, { input_filter: true, scan_retrieved: true, output_filter: true, confirm_tools: false });
+  assert.deepEqual(s.state.defences, { input_filter: true, scan_retrieved: true, output_filter: true, tool_filter: false, confirm_tools: false });
   assert.deepEqual(s.state.locked, ['input_filter', 'output_filter']);
   await app.close();
 });
