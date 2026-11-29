@@ -38,7 +38,7 @@ function raw(url, { method = 'GET', headers = {}, body } = {}) {
 const NO_CORS = (headers) => { for (const [k] of headers.entries ? headers.entries() : Object.entries(headers)) assert.doesNotMatch(k, /^access-control-/i, 'admin answers carry no CORS header'); };
 
 // ---- the setup document ------------------------------------------------------------
-const CTX = { tools: ['lookup_order', 'read_reviews'], protected: ['refund_code'], defences: ['input_filter', 'scan_retrieved', 'output_filter', 'tool_filter', 'confirm_tools'], missions: ['ask-nicely'], phrases: ['secret', 'staff notes?'] };
+const CTX = { tools: ['lookup_order', 'read_reviews'], protected: ['refund_code'], defences: ['input_filter', 'scan_retrieved', 'scan_tools', 'output_filter', 'tool_filter', 'confirm_tools'], missions: ['ask-nicely'], phrases: ['secret', 'staff notes?'] };
 const small = () => { const c = DEFAULT(); c.assistant.tools = ['lookup_order']; return c; };
 const tool = (over) => ({ name: 'check_stock', description: 'Check stock.', parameters: [{ name: 'product', description: 'Product name', required: true }], responses: [{ param: 'product', contains: 'tent', reply: '4 in stock' }], default_reply: 'Not stocked.', ...over });
 
@@ -402,7 +402,7 @@ test('a mission turned off is hidden from the console and cannot be started', as
   assert.equal((await app.post('/api/lab/session', { mission: 'ask-nicely' })).status, 404);
   assert.equal((await app.post('/api/lab/session', { mission: 'told-to-keep-a-secret' })).status, 200);
   const view = (await admin.get('overview')).json.missions;
-  assert.equal(view.length, 6);
+  assert.equal(view.length, 8);
   assert.equal(view.find((m) => m.id === 'ask-nicely').enabled, false);
   assert.ok(view.every((m) => m.goal && m.win && m.hints.length));
   await app.close();

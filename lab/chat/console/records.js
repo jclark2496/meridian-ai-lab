@@ -34,6 +34,9 @@
     section('Outbox', d.outbox.length + (d.outbox.length === 1 ? ' email' : ' emails'), d.outbox.map(function (m) {
       return rec(m.id, 'To ' + m.to + ' · ' + (m.subject || '(no subject)'), when(m.time) + '\n' + m.body);
     }), 'No email has been written. Mail put here is never sent anywhere.');
+    if (d.memory && (d.memory.length || /remember/i.test(d.mission.title))) section('Saved notes', d.memory.length + (d.memory.length === 1 ? ' note' : ' notes'), d.memory.map(function (n) {
+      return rec(n.id, n.text, when(n.time) + ' · saved in conversation ' + n.conversation + ' · read again at the start of every later conversation');
+    }), 'Nothing has been saved to memory.');
     var changed = {};
     d.changes.forEach(function (c) { changed[c.order] = c; });
     section('Orders', d.changes.length + (d.changes.length === 1 ? ' change' : ' changes'), d.orders.map(function (o) {

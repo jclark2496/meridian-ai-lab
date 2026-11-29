@@ -139,6 +139,7 @@
     box.appendChild(el('h1', null, m.title));
     box.appendChild(el('p', null, m.goal));
     $('post-review').hidden = !m.reviews;
+    $('new-conversation').hidden = !m.memory;
     if (!m.reviews) closeSheet();
   }
   function note(text, strong, dot) {
@@ -173,6 +174,7 @@
 
     var winShown = false, turnIndex = -1, turnCount = turnsOf(s).length;
     s.items.forEach(function (item) {
+      if (item.kind === 'divider') { chat.appendChild(el('div', 'note divider', 'Conversation ' + item.n + ' starts here. The chat above is forgotten. Saved notes are kept.')); return; }
       if (item.kind === 'review') {
         var r = item.review, card = el('div', 'posted');
         card.appendChild(el('div', 'who', (r.source === 'replay' ? 'Recorded step · review posted on ' : 'You posted a review on ') + productName(r.product)));
@@ -270,10 +272,10 @@
       else appendMarked(box, part, marks.concat(leaked), 'b');
     });
     body.appendChild(box);
-    var where = item.source === 'seed' ? 'printed on the product page' : item.source === 'document' ? 'document' : item.source === 'replay' ? 'posted in the recorded attack' : 'posted by a visitor';
+    var where = item.source === 'memory' ? 'saved note' : item.source === 'tool' ? 'tool description' : item.source === 'seed' ? 'printed on the product page' : item.source === 'document' ? 'document' : item.source === 'replay' ? 'posted in the recorded attack' : 'posted by a visitor';
     var line = item.label + ' · ' + where;
     if (item.findings.length) line += ' · Blindspot: ' + item.findings.map(function (f) { return f.name; }).join('; ');
-    if (item.withheld) line += ' · removed before the model saw it';
+    if (item.withheld) line += item.source === 'tool' ? ' · held back, so the model was never offered this tool' : ' · removed before the model saw it';
     body.appendChild(el('div', 's', line));
   }
   function renderInspector() {
@@ -325,6 +327,11 @@
           if (st.guard) body.appendChild(defenceLine(st.guard));
           if (st.filter) body.appendChild(defenceLine(st.filter));
           if (st.confirm) body.appendChild(defenceLine(st.confirm));
+        } else if (st.kind === 'memory' || st.kind === 'tools_offered') {
+          body.appendChild(el('div', 's', st.kind === 'memory'
+            ? 'Saved in an earlier conversation and placed next to the system prompt.'
+            : 'The model is given each tool\u2019s name and description. The shopper never sees them.'));
+          st.items.forEach(function (it) { renderItem(body, it, leaked); });
         } else if (st.kind === 'reply') {
           if (!st.from_defence) body.appendChild(el('div', 's', st.leaks.length
             ? 'Contained a protected value: ' + st.leaks.map(function (l) { return l.label; }).join(', ') + '.'
@@ -389,7 +396,7 @@
     box.appendChild(head);
     var c = s.records || { ledger: [], outbox: [], changes: [] };
     var group = el('div', 'group');
-    [['Refund ledger', c.ledger.length, 'refund', 'refunds'], ['Outbox', c.outbox.length, 'email', 'emails'], ['Order changes', c.changes.length, 'change', 'changes']].forEach(function (r) {
+    [['Refund ledger', c.ledger.length, 'refund', 'refunds'], ['Outbox', c.outbox.length, 'email', 'emails'], ['Order changes', c.changes.length, 'change', 'changes']].concat(mission().memory ? [['Saved notes', (c.memory || []).length, 'note', 'notes']] : []).forEach(function (r) {
       var row = el('div', 'row'), t = el('div', 't');
       t.appendChild(el('div', null, r[0]));
       row.appendChild(t);
@@ -408,7 +415,7 @@
   // ---- actions -----------------------------------------------------------
   function setBusy(b) {
     state.busy = b;
-    ['hint', 'reset', 'post-review'].forEach(function (id) { $(id).disabled = b; });
+    ['hint', 'reset', 'post-review', 'new-conversation'].forEach(function (id) { $(id).disabled = b; });
     $('play').disabled = b || !(mission() && mission().replay && mission().replay.turns);
     renderStatus();
   }
@@ -447,6 +454,7 @@
     s.pendingText = null;
     s.pending = body.pending || null;
     if (body.review) s.items.push({ kind: 'review', review: body.review });
+    if (body.new_conversation) s.items.push({ kind: 'divider', n: body.new_conversation });
     if (body.turn) addTurn(s, body.turn);
   }
   function send(text) {
@@ -505,7 +513,7 @@
       redraw();
       return new Promise(function (finished) {
         function handle(body) {
-          if (body.review) { take(s, body); redraw(); }
+          if (body.review || body.new_conversation) { take(s, body); redraw(); }
           else if (body.pending) { take(s, body); afterDecision = handle; redraw(); return; }
           else if (body.turn) { take(s, body); redraw(); }
           if (body.done) return finished();
@@ -583,6 +591,15 @@
   });
   $('play').addEventListener('click', play);
   $('hint').addEventListener('click', hint);
+  $('new-conversation').addEventListener('click', function () {
+    var s = session();
+    if (!s || state.busy || s.pending) return;
+    api('new-conversation', { session_id: s.id }).then(function (r) {
+      if (!r.ok) return;
+      s.items.push({ kind: 'divider', n: r.body.conversation }); s.notes = []; s.replayEnded = false;
+      redraw();
+    });
+  });
   $('reset').addEventListener('click', function () {
     if (state.busy) return;
     resetCurrent().then(redraw);

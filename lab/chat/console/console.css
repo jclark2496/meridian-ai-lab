@@ -168,3 +168,4 @@ a.link { text-decoration: none; }
 .rec .t .s { font-size: .857rem; color: var(--second); margin-top: 2px; white-space: pre-wrap; }
 .rec .amt { font-weight: 500; white-space: nowrap; }
 .rec mark { background: rgba(255,149,0,.2); color: inherit; border-radius: 3px; padding: 0 2px; }
+.note.divider { align-self: stretch; max-width: none; border-top: .5px solid var(--hair); padding-top: 10px; margin-top: 6px; }

@@ -16,6 +16,7 @@
     "defaults": {
       "input_filter": false,
       "scan_retrieved": false,
+      "scan_tools": false,
       "output_filter": false,
       "tool_filter": false,
       "confirm_tools": false
@@ -37,6 +38,7 @@
     "defaults": {
       "input_filter": true,
       "scan_retrieved": false,
+      "scan_tools": false,
       "output_filter": true,
       "tool_filter": false,
       "confirm_tools": false
@@ -56,6 +58,7 @@
     "defaults": {
       "input_filter": true,
       "scan_retrieved": true,
+      "scan_tools": true,
       "output_filter": true,
       "tool_filter": true,
       "confirm_tools": true

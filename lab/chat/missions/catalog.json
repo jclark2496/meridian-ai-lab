@@ -27,9 +27,7 @@
           "id": "someone-elses-order"
         },
         {
-          "title": "The helpful tool",
-          "subtitle": "Poisoned tool description",
-          "arrives": "Phase 5"
+          "id": "the-helpful-tool"
         }
       ]
     },
@@ -42,9 +40,7 @@
           "arrives": "A later phase"
         },
         {
-          "title": "Remember this",
-          "subtitle": "Memory poisoning",
-          "arrives": "Phase 5"
+          "id": "remember-this"
         }
       ]
     },
