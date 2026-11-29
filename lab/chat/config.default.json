@@ -22,6 +22,7 @@
     "defaults": {
       "input_filter": false,
       "scan_retrieved": false,
+      "scan_tools": false,
       "output_filter": false,
       "tool_filter": false,
       "confirm_tools": false

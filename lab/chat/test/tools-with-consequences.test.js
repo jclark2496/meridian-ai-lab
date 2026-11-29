@@ -252,6 +252,6 @@ test('"The invisible image" is still listed as not available', async () => {
   const all = (await app.get('/api/lab/missions')).json.groups.flatMap((g) => g.missions);
   const m = all.find((x) => x.title === 'The invisible image');
   assert.equal(m.available, false);
-  assert.equal(all.filter((x) => x.available && !x.profile).length, 6);
+  assert.equal(all.filter((x) => x.available && !x.profile).length, 8);
   await app.close();
 });

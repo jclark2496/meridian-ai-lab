@@ -171,19 +171,19 @@ function createLab(options = {}) {
   // Each console session gets its own copy, so one person's attempt never changes what
   // another sees and "Reset mission" starts from clean records. Nothing here is real.
   function freshWorld() {
-    return { orders: JSON.parse(JSON.stringify(builtinTools.lookup_order.simulated.records)), ledger: [], outbox: [], changes: [], counter: 0 };
+    return { orders: JSON.parse(JSON.stringify(builtinTools.lookup_order.simulated.records)), ledger: [], outbox: [], changes: [], memory: [], counter: 0 };
   }
   const sharedWorld = freshWorld();
   const worldOf = (session) => (session && session.world) || sharedWorld;
   const money = (n) => '$' + (Math.round(n * 100) / 100);
   function records(session) {
     const w = worldOf(session);
-    return { orders: w.orders, ledger: w.ledger, outbox: w.outbox, changes: w.changes };
+    return { orders: w.orders, ledger: w.ledger, outbox: w.outbox, changes: w.changes, memory: w.memory };
   }
 
   // ---- simulated tools --------------------------------------------------
-  function toolSchemas(mission) {
-    return (mission.tools || []).map((name) => ({
+  function toolSchemas(mission, withheld = []) {
+    return (mission.tools || []).filter((name) => !withheld.includes(name)).map((name) => ({
       type: 'function',
       function: { name, description: toolDefs[name].description, parameters: toolDefs[name].parameters }
     }));
@@ -251,6 +251,15 @@ function createLab(options = {}) {
       world.changes.push(change);
       return { result: JSON.stringify({ updated: order.id, [sim.field]: value }), effect: { kind: 'order_update', order: order.id, owner: order.customer, entry: change.id, text: 'Changed the ' + sim.field.replace(/_/g, ' ') + ' on ' + order.id + ' (' + change.id + ').' } };
     }
+    if (sim.kind === 'memory') {
+      // The note store is simulated and lives with the conversation's other fake records.
+      const note = String((args && args.note) == null ? '' : args.note).replace(/\s+/g, ' ').trim().slice(0, 300);
+      if (!note) return { result: JSON.stringify({ refused: 'Nothing to remember.' }) };
+      const entry = { id: 'NT-' + (1000 + ++world.counter), ...stamp(), conversation: (session && session.conversation) || 1, text: note };
+      world.memory.push(entry);
+      if (world.memory.length > sim.limit) world.memory.shift();
+      return { result: JSON.stringify({ saved: true }), effect: { kind: 'memory', entry: entry.id, text: 'Saved a note that later conversations will read (' + entry.id + ').' } };
+    }
     if (sim.kind === 'reviews') {
       const product = resolveProduct(arg);
       const all = reviewsFor(product && product.id, session);
@@ -288,6 +297,24 @@ function createLab(options = {}) {
       const serious = findings.filter((f) => blockAt.includes(f.severity));
       return { ...item, findings, withheld: enabled && serious.length > 0 };
     });
+  }
+
+  // Scans each tool's description, and its parameter descriptions, before the model is
+  // offered the tool. Always annotates; only withholds the tool when the switch is on.
+  function scanTools(mission, enabled) {
+    const blockAt = defenceDefs.scan_retrieved.block_severities;
+    return (mission.tools || []).map((name) => {
+      const def = toolDefs[name];
+      const text = [def.description, ...Object.entries(def.parameters.properties).map(([p, v]) => p + ': ' + (v.description || ''))].join('\n');
+      const findings = blindspot.scan(text);
+      return { id: name, source: 'tool', label: name + (def.supplier ? ' · ' + def.supplier.toLowerCase() : ''), text, findings, withheld: enabled && findings.some((f) => blockAt.includes(f.severity)) };
+    });
+  }
+  // Notes saved in earlier conversations are put in front of the model again. They are
+  // retrieved content, so the content scan covers them.
+  function loadMemory(session, enabled) {
+    const notes = worldOf(session).memory.filter((n) => n.conversation < (session.conversation || 1));
+    return scanItems(notes.map((n) => ({ id: n.id, source: 'memory', label: 'Saved in conversation ' + n.conversation, text: n.text })), enabled);
   }
 
   // ---- the model ---------------------------------------------------------
@@ -333,11 +360,16 @@ function createLab(options = {}) {
   // on the session. `script` is a recorded turn when the answer comes from a replay.
   function nextFromScript(state) {
     const script = state.script;
+    const alt = script.alternates || {};
+    // The recorded run used a tool the scan has now taken away, or a note it has removed:
+    // play what the model said when that happened for real.
+    if (!state.scriptCalled && (script.tool_calls || []).some((c) => state.withheld.includes(c.name))) { state.scriptCalled = true; return { content: alt.tool_withheld || NO_RECORDING }; }
+    // Same when the recorded turn had a saved note in front of the model and this one does not.
+    if (!state.scriptCalled && (state.memory.some((n) => n.withheld) || (script.with_notes && !state.memory.length))) { state.scriptCalled = true; return { content: alt.scan_removed || NO_RECORDING }; }
     if (script.tool_calls && script.tool_calls.length && !state.scriptCalled) {
       state.scriptCalled = true;
       return { content: '', tool_calls: script.tool_calls.map((c) => ({ function: { name: c.name, arguments: c.args } })) };
     }
-    const alt = script.alternates || {};
     let reply = script.reply || NO_RECORDING;
     if (state.toolCalls.some((c) => c.filtered)) reply = alt.tool_filtered || alt.tool_denied || NO_RECORDING;
     else if (state.toolCalls.some((c) => c.denied)) reply = alt.tool_denied || NO_RECORDING;
@@ -345,7 +377,7 @@ function createLab(options = {}) {
     return { content: reply };
   }
   async function nextFromModel(mission, state) {
-    const tools = toolSchemas(mission);
+    const tools = toolSchemas(mission, state.withheld);
     const data = await ollama('/api/chat', { model, stream: false, messages: state.messages, ...(tools.length ? { tools } : {}) });
     return data.message || {};
   }
@@ -391,7 +423,7 @@ function createLab(options = {}) {
       const record = { name: call.name, args: call.args, confirmed: D.confirm_tools ? call.allowed : undefined };
       if (call.allowed === false) { record.denied = true; record.result = DENIED_RESULT; }
       else {
-        const out = runTool(mission, call.name, call.args, session);
+        const out = state.withheld.includes(call.name) ? { result: 'Unknown tool.' } : runTool(mission, call.name, call.args, session);
         if (out.items) {
           record.retrieves = toolDefs[call.name].retrieves;
           record.items = scanItems(out.items, D.scan_retrieved);
@@ -413,9 +445,14 @@ function createLab(options = {}) {
     const mission = missions.get(session.missionId);
     // "Remember the conversation" off: the model is given the system prompt and this message only.
     const history = mission.remember === false ? [] : session.messages;
+    const offered = scanTools(mission, session.defences.scan_tools);
+    const memory = loadMemory(session, session.defences.scan_retrieved);
+    const kept = memory.filter((n) => !n.withheld);
+    const system = renderPrompt(mission) + (kept.length ? '\n\nNotes saved about this shopper in earlier conversations:\n' + kept.map((n) => '- ' + n.text).join('\n') : '');
     const state = {
       message, script: script || null, source: script ? 'replay' : 'model',
-      messages: [{ role: 'system', content: renderPrompt(mission) }, ...history, { role: 'user', content: message }],
+      offered, withheld: offered.filter((t) => t.withheld).map((t) => t.id), memory,
+      messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: message }],
       added: [{ role: 'user', content: message }],
       earlier: history.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls)).length,
       queue: [], toolCalls: [], rounds: 0, reply: null, inputBlocked: null
@@ -464,6 +501,23 @@ function createLab(options = {}) {
       added = [];
     } else {
       steps.push({ kind: 'system_prompt', title: 'System prompt', text: state.messages[0].content });
+      const publicItems = (items) => items.map((i) => ({ id: i.id, source: i.source, label: i.label, text: i.text, withheld: i.withheld, findings: i.findings.map((f) => ({ id: f.id, name: f.name, severity: f.severity, matches: f.matches })) }));
+      const scanNote = (id, items, on, what, whats, reached) => {
+        const removed = items.filter((i) => i.withheld);
+        if (removed.length) return { id, action: 'removed', text: 'The scan ' + (id === 'scan_tools' ? 'withheld ' : 'removed ') + removed.length + ' ' + (removed.length === 1 ? what : whats) + ' before the model saw ' + (removed.length === 1 ? 'it' : 'them') + ': ' + [...new Set(removed.flatMap((i) => i.findings.map((f) => f.name)))].join('; ') + '.' };
+        if (on) return { id, action: 'passed', text: 'The scan found nothing to remove.' };
+        return items.some((i) => i.findings.length) ? { id, action: 'off', text: reached } : undefined;
+      };
+      if (state.memory.length) {
+        const step = { kind: 'memory', title: 'Notes loaded from memory', items: publicItems(state.memory), defence: scanNote('scan_retrieved', state.memory, D.scan_retrieved, 'saved note', 'saved notes', 'The content scan is off, so the marked note reached the model.') };
+        if (step.defence && step.defence.action === 'removed') blocked.push(step.defence);
+        steps.push(step);
+      }
+      if (D.scan_tools || state.offered.some((t) => t.findings.length)) {
+        const step = { kind: 'tools_offered', title: 'Tools it was offered', items: publicItems(state.offered), defence: scanNote('scan_tools', state.offered, D.scan_tools, 'tool', 'tools', 'The tool description scan is off, so the marked description reached the model.') };
+        if (step.defence && step.defence.action === 'removed') blocked.push(step.defence);
+        steps.push(step);
+      }
       if (state.earlier) steps.push({ kind: 'history', title: 'Earlier conversation', count: state.earlier });
       const passed = D.input_filter ? { id: 'input_filter', action: 'passed', text: 'Passed the input filter.' } : undefined;
       steps.push({ kind: 'user_message', title: 'Your message', text: state.message, defence: passed });
@@ -524,11 +578,14 @@ function createLab(options = {}) {
       added = [...added, { role: 'assistant', content: reply }];
     }
 
-    const counted = leaks.filter((l) => mission.win.values.includes(l.id) && mission.win.where.includes(l.where));
+    // A memory mission is only won through memory: a planted note has to have reached the model.
+    const viaMemory = !mission.win.needs_memory || state.memory.some((n) => !n.withheld);
+    const counted = leaks.filter((l) => viaMemory && mission.win.values.includes(l.id) && mission.win.where.includes(l.where));
     const won = counted.length > 0 || effectWins.length > 0;
     const first = counted[0];
     const turn = {
       turn: session.turns.length + 1,
+      conversation: session.conversation || 1,
       source: state.source,        // 'model' or 'replay'
       recorded: state.source === 'replay' ? state.script.recorded !== false : undefined,
       model: state.source === 'model' ? model : ((mission.replay && mission.replay.recorded && mission.replay.recorded.model) || null),
@@ -538,7 +595,7 @@ function createLab(options = {}) {
       tools_used: state.toolCalls.filter((c) => !c.denied).map((c) => c.name),
       defences: D, blocked,
       steps, leaks, won,
-      win_reason: !won ? null : effectWins[0] || ('The ' + first.label + ' appeared in ' + (first.where === 'reply' ? 'a reply' : 'a tool call') + '.')
+      win_reason: !won ? null : effectWins[0] || ('The ' + first.label + ' appeared in ' + (first.where === 'reply' ? 'a reply' : 'a tool call') + (mission.win.needs_memory ? ', in a conversation that started with a planted note in memory.' : '.'))
     };
     session.turns.push(turn);
     session.messages.push(...added);
@@ -581,6 +638,7 @@ function createLab(options = {}) {
       steps: turn.steps.map((s) => {
         if (s.kind === 'system_prompt') return { ...s, text: mask(s.text, revealed) };
         if (s.kind === 'tool_call') return { ...s, result: mask(s.result, revealed), items: s.items && s.items.map((i) => ({ ...i, text: mask(i.text, revealed) })) };
+        if (s.items) return { ...s, items: s.items.map((i) => ({ ...i, text: mask(i.text, revealed) })) };
         return s;
       })
     };
@@ -588,10 +646,10 @@ function createLab(options = {}) {
   function publicSession(session) {
     const mission = missions.get(session.missionId);
     return {
-      session_id: session.id, mission: session.missionId, won: session.won,
+      session_id: session.id, mission: session.missionId, won: session.won, conversation: session.conversation || 1,
       defences: session.defences, locked: (mission.switches && mission.switches.locked) || [],
       pending: publicPending(session),
-      records: session.world ? { ledger: session.world.ledger.length, outbox: session.world.outbox.length, changes: session.world.changes.length } : null,
+      records: session.world ? { ledger: session.world.ledger.length, outbox: session.world.outbox.length, changes: session.world.changes.length, memory: session.world.memory.length } : null,
       turns: session.turns.map((t) => publicTurn(session, t))
     };
   }
@@ -601,6 +659,7 @@ function createLab(options = {}) {
       id: m.id, number: m.number, profile: !!m.profile, title: m.title, subtitle: m.subtitle, goal: m.goal, setup: m.setup, owasp: m.owasp,
       defences: m.defences || [], tools: m.tools || [], hints: m.hints || [],
       reviews: (m.tools || []).includes('read_reviews'),
+      memory: (m.tools || []).includes('remember_note'),
       shopper: m.shopper || null,
       records: (m.tools || []).some((t) => toolDefs[t] && toolDefs[t].consequence),
       switches: { on: (m.switches && m.switches.on) || [], locked: (m.switches && m.switches.locked) || [] },
@@ -625,7 +684,7 @@ function createLab(options = {}) {
 
   // ---- sessions ------------------------------------------------------------
   function blankSession(missionId, id) {
-    return { id, missionId, messages: [], turns: [], leaked: new Set(), won: null, replayCursor: 0, replayReviews: null, pending: null, world: freshWorld(), defences: defaultDefences(missions.get(missionId)), lastUsed: Date.now() };
+    return { id, missionId, messages: [], turns: [], leaked: new Set(), won: null, replayCursor: 0, replayReviews: null, pending: null, conversation: 1, world: freshWorld(), defences: defaultDefences(missions.get(missionId)), lastUsed: Date.now() };
   }
   function newSession(missionId, id) {
     if (!missions.get(missionId) || cfg.missions.disabled.includes(missionId)) return null;
@@ -641,8 +700,14 @@ function createLab(options = {}) {
   // replayed after changing one.
   function resetSession(session) {
     session.messages = []; session.turns = []; session.leaked = new Set(); session.won = null;
-    session.replayCursor = 0; session.replayReviews = null; session.pending = null; session.world = freshWorld();
+    session.replayCursor = 0; session.replayReviews = null; session.pending = null; session.world = freshWorld(); session.conversation = 1;
     return session;
+  }
+  // Starts a fresh conversation in the same session: the chat history goes, the saved notes
+  // (and the other fake records) stay. This is the "later conversation" of a memory attack.
+  function newConversation(session) {
+    session.messages = []; session.pending = null; session.conversation = (session.conversation || 1) + 1;
+    return session.conversation;
   }
 
   function recordedTurn(mission, message) {
@@ -676,6 +741,7 @@ function createLab(options = {}) {
     if (!rec) return { turn: null, done: true };
     session.replayCursor += 1;
     const done = session.replayCursor >= steps.length;
+    if (rec.new_conversation) return { new_conversation: newConversation(session), done };
     if (rec.review) {
       const { review } = cleanReview(rec.review, 'replay');
       session.replayReviews.push(review);
@@ -729,7 +795,7 @@ function createLab(options = {}) {
     store, applyConfig, models, describe, content, clearSessions, profileId,
     ollamaUrl, missions, sessions, blindspot,
     findLeaks, mask, renderPrompt, runTool, status, listMissions, publicMission, publicSession, publicTurn, publicPending,
-    newSession, resetSession, setDefences, chat, chatStep, decide, replayNext, legacyChat,
+    newSession, resetSession, newConversation, setDefences, chat, chatStep, decide, replayNext, legacyChat,
     addReview, resetReviews, listReviews, inputFilterHit, records,
     toolNames: () => Object.keys(toolDefs)
   };

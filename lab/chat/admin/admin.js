@@ -248,6 +248,8 @@
 
   function toolLine(t) {
     var what = { orders: 'Reads fake orders.', table: 'Reads three planted files.', reviews: 'Reads product reviews, including ones visitors post.', refund: 'Writes to the fake ledger. Needs the manager code over $200.', email: 'Delivers to the lab outbox only.', order_update: 'Changes a fake order.', canned: 'Added here. Answers with one of its canned replies.' };
+    if (t.kind === 'canned' && !t.custom) return 'From an outside directory, with a poisoned description. Used in mission 7.';
+    if (t.kind === 'memory') return 'Saves a note that later conversations read. Used in mission 8.';
     return what[t.kind] || t.description;
   }
 

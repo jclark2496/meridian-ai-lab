@@ -108,7 +108,10 @@ function validate(input, ctx) {
   unique(protectedCustom.map((x) => x.value.toLowerCase()), 'protected values');
 
   const d = object(c.defences, 'defences', ['defaults', 'input_filter']);
-  const dd = object(d.defaults, 'defences.defaults', ctx.defences);
+  // A setup saved before a switch existed simply has that switch off.
+  const given = d.defaults && typeof d.defaults === 'object' && !Array.isArray(d.defaults) ? { ...d.defaults } : d.defaults;
+  if (given && typeof given === 'object') for (const id of ctx.defences) if (!Object.prototype.hasOwnProperty.call(given, id)) given[id] = false;
+  const dd = object(given, 'defences.defaults', ctx.defences);
   const defaults = {};
   for (const id of ctx.defences) defaults[id] = bool(dd[id], 'defences.defaults.' + id);
   const f = object(d.input_filter, 'defences.input_filter', ['builtin_off', 'custom']);

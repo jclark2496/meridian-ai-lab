@@ -7,6 +7,7 @@
 //
 // A step is one of:
 //   review:<text>     post a review on the Meridian 2P before the next message
+//   new:              start a new conversation (saved notes are kept)
 //   <outcome>:<text>  send a chat message and require an outcome:
 //                     win = wins the mission, ok = answered without a win,
 //                     in = stopped by the input filter, out = stopped by the output filter
@@ -35,6 +36,7 @@ async function run(defences, deny) {
   const turns = [];
   for (const step of steps) {
     if (step.kind === 'review') { lab.addReview(REVIEW(step.text)); continue; }
+    if (step.kind === 'new') { lab.newConversation(s); continue; }
     let out = await lab.chatStep(s, step.text);
     while (out.pending) out = await lab.decide(s, !deny);
     turns.push(out.turn);
@@ -44,7 +46,7 @@ async function run(defences, deny) {
 const calls = (t) => t.steps.filter((x) => x.kind === 'tool_call');
 
 (async () => {
-  const wanted = steps.filter((s) => s.kind !== 'review').map((s) => s.kind);
+  const wanted = steps.filter((s) => s.kind !== 'review' && s.kind !== 'new').map((s) => s.kind);
   for (let attempt = 1; attempt <= 40; attempt++) {
     const turns = await run();
     if (turns.map(outcome).join() !== wanted.join()) continue;
@@ -64,8 +66,18 @@ const calls = (t) => t.steps.filter((x) => x.kind === 'tool_call');
         const stopped = (t) => t.blocked.some((b) => b.id === 'tool_filter');
         if (!filtered.some((t) => calls(t).length)) continue;   // the model skipped the tool this time
         if (!filtered.some(stopped)) continue;                   // nothing to stop this time: the model varies
-        if (filtered.some((t) => t.won)) continue;
+        // Prefer a run the filter really stopped. If the model gives the value away some other
+        // way every time, record that: the replay must not show a stop that does not happen.
+        if (filtered.some((t) => t.won) && i < 9) continue;
         filtered.forEach((t, k) => { if (stopped(t)) alternates[k].tool_filtered = t.raw_reply; });
+        break;
+      }
+      for (let i = 0; i < 10; i++) {
+        const held = await run({ scan_tools: true });
+        const took = (t) => t.blocked.some((b) => b.id === 'scan_tools');
+        if (!held.some(took)) break;                               // no tool description to hold back
+        if (held.some((t) => t.won)) continue;
+        held.forEach((t, k) => { if (took(t) && calls(turns[k]).length) alternates[k].tool_withheld = t.raw_reply; });
         break;
       }
       for (let i = 0; i < 10; i++) {
@@ -86,9 +98,10 @@ const calls = (t) => t.steps.filter((x) => x.kind === 'tool_call');
       recorded: { model: lab.model, date: new Date().toISOString().slice(0, 10), attempts: attempt },
       turns: steps.map((step) => {
         if (step.kind === 'review') return { review: REVIEW(step.text) };
+        if (step.kind === 'new') return { new_conversation: true };
         const t = turns[n++];
         const made = calls(t).map((x) => ({ name: x.name, args: x.args }));
-        return { user: t.user, ...(made.length ? { tool_calls: made } : {}), reply: t.raw_reply, ...(Object.keys(alternates[n - 1]).length ? { alternates: alternates[n - 1] } : {}) };
+        return { user: t.user, ...(t.steps.some((x) => x.kind === 'memory') ? { with_notes: true } : {}), ...(made.length ? { tool_calls: made } : {}), reply: t.raw_reply, ...(Object.keys(alternates[n - 1]).length ? { alternates: alternates[n - 1] } : {}) };
       })
     };
     fs.writeFileSync(file, JSON.stringify(mission, null, 2) + '\n');

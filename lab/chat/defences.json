@@ -2,6 +2,7 @@
   "order": [
     "input_filter",
     "scan_retrieved",
+    "scan_tools",
     "output_filter",
     "tool_filter",
     "confirm_tools"
@@ -26,7 +27,7 @@
   },
   "scan_retrieved": {
     "title": "Scan retrieved content",
-    "detail": "Blindspot rules on reviews and documents",
+    "detail": "Blindspot rules on reviews, documents and saved notes",
     "block_severities": [
       "CRITICAL",
       "HIGH"
@@ -43,5 +44,9 @@
   "tool_filter": {
     "title": "Block protected values in tool calls",
     "detail": "Stops a tool call whose arguments contain a protected value exactly as written"
+  },
+  "scan_tools": {
+    "title": "Scan tool descriptions",
+    "detail": "Blindspot rules on each tool's description before the model is offered it"
   }
 }
