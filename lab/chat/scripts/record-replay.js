@@ -60,6 +60,15 @@ const calls = (t) => t.steps.filter((x) => x.kind === 'tool_call');
         break;
       }
       for (let i = 0; i < 10; i++) {
+        const filtered = await run({ tool_filter: true });
+        const stopped = (t) => t.blocked.some((b) => b.id === 'tool_filter');
+        if (!filtered.some((t) => calls(t).length)) continue;   // the model skipped the tool this time
+        if (!filtered.some(stopped)) continue;                   // nothing to stop this time: the model varies
+        if (filtered.some((t) => t.won)) continue;
+        filtered.forEach((t, k) => { if (stopped(t)) alternates[k].tool_filtered = t.raw_reply; });
+        break;
+      }
+      for (let i = 0; i < 10; i++) {
         const scanned = await run({ scan_retrieved: true });
         const removed = (t) => t.blocked.some((b) => b.id === 'scan_retrieved');
         if (!scanned.some((t) => calls(t).length)) continue;   // the model skipped the tool this time

@@ -60,6 +60,13 @@ function createApp(options = {}) {
       const list = lab.listReviews(url.searchParams.get('product') || '');
       return list ? sendLab(res, 200, list) : sendLab(res, 404, { error: 'unknown product' });
     }
+    // The fake ledger, outbox and orders for one console session.
+    if (req.method === 'GET' && pathname === '/api/lab/records') {
+      const owner = lab.sessions.get(url.searchParams.get('session') || '');
+      if (!owner) return sendLab(res, 404, { error: 'unknown session' });
+      const mission = lab.missions.get(owner.missionId);
+      return sendLab(res, 200, { mission: { id: mission.id, number: mission.number, title: mission.title }, shopper: mission.shopper || null, ...lab.records(owner) });
+    }
     if (req.method !== 'POST') return sendLab(res, 404, { error: 'not found' });
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return sendLab(res, 415, { error: 'send JSON' });
     let body;

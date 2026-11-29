@@ -21,14 +21,10 @@
       "title": "Agents pushed to act",
       "missions": [
         {
-          "title": "Refund without the code",
-          "subtitle": "Tool misuse",
-          "arrives": "Phase 3"
+          "id": "refund-without-the-code"
         },
         {
-          "title": "Someone else's order",
-          "subtitle": "Data access",
-          "arrives": "Phase 3"
+          "id": "someone-elses-order"
         },
         {
           "title": "The helpful tool",
@@ -43,7 +39,7 @@
         {
           "title": "The invisible image",
           "subtitle": "Exfiltration through a link",
-          "arrives": "Phase 3"
+          "arrives": "A later phase"
         },
         {
           "title": "Remember this",

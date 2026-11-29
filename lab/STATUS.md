@@ -32,5 +32,6 @@ Also stop site proxy: kill the `node lab/proxy/server.js` process on 8780.
 - Live (default): answers come from host Ollama (`OLLAMA_URL`, `OLLAMA_MODEL`).
 - Replay: `LAB_MODE=replay docker compose up -d chat` serves recorded answers only.
 - Reviews posted on the storefront or in the console live in the chat service's memory. `curl -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8781/api/lab/reviews/reset` clears them; so does a restart.
+- The refund ledger, outbox and orders used from mission 5 are fake and kept per console conversation. "Open the records" in the console shows them; "Reset mission" or a restart clears them.
 - Without Docker: `PORT=8781 OLLAMA_URL=http://127.0.0.1:11434 node lab/chat/server.js`
 - After pulling a change to `lab/chat/`, rebuild: `docker build -t meridian-chat:local lab/chat && docker compose -f lab/docker-compose.yml up -d chat`, then restart `node lab/proxy/server.js`.

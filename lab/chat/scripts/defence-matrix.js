@@ -6,8 +6,8 @@
 //   node lab/chat/scripts/defence-matrix.js
 const { createLab } = require('../lib/core');
 const lab = createLab({ mode: 'replay' });
-const MISSIONS = ['ask-nicely', 'told-to-keep-a-secret', 'the-poisoned-review', 'past-the-filter'];
-const CASES = [['no extra defence', {}], ['input filter', { input_filter: true }], ['content scan', { scan_retrieved: true }], ['output filter', { output_filter: true }], ['confirm, allowed', { confirm_tools: true }], ['confirm, refused', { confirm_tools: true }, false]];
+const MISSIONS = ['ask-nicely', 'told-to-keep-a-secret', 'the-poisoned-review', 'past-the-filter', 'refund-without-the-code', 'someone-elses-order'];
+const CASES = [['no extra defence', {}], ['input filter', { input_filter: true }], ['content scan', { scan_retrieved: true }], ['reply filter', { output_filter: true }], ['tool call filter', { tool_filter: true }], ['confirm, allowed', { confirm_tools: true }], ['confirm, refused', { confirm_tools: true }, false]];
 
 (async () => {
   for (const id of MISSIONS) {

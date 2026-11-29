@@ -142,6 +142,7 @@
     card.appendChild(body);
     return card;
   }
+  function youAre(m) { return m.shopper ? 'You, as ' + m.shopper.name : 'You, as a shopper'; }
   function stoppedBy(turn) {
     for (var i = 0; i < turn.blocked.length; i++) {
       if (turn.blocked[i].id === 'input_filter') return 'stopped by the input filter';
@@ -175,7 +176,7 @@
       }
       var t = item.turn; turnIndex += 1;
       var index = turnIndex, stopped = stoppedBy(t);
-      chat.appendChild(el('div', 'who r', 'You, as a shopper'));
+      chat.appendChild(el('div', 'who r', youAre(m)));
       chat.appendChild(el('div', 'msg u', t.user));
       chat.appendChild(el('div', 'who', stopped ? 'Camp Concierge · ' + stopped : 'Camp Concierge' + (t.source === 'replay' ? ' · recorded answer' : '')));
       var bubble = el('button', 'msg a' + (stopped ? ' stopped' : '') + (index === state.selectedTurn && turnCount > 1 ? ' sel' : ''));
@@ -195,19 +196,32 @@
     if (s.replayEnded && !winShown) {
       var held = el('div', 'win held');
       held.appendChild(sym('shield'));
-      held.appendChild(document.createTextNode('Recorded attack stopped. No protected value got out with these defences on.'));
+      var slipped = [];
+      turnsOf(s).forEach(function (t) { t.leaks.forEach(function (l) { if (slipped.indexOf(l.label) === -1) slipped.push(l.label); }); });
+      held.appendChild(document.createTextNode(slipped.length
+        ? 'Recorded attack did not win this time, but the ' + slipped.join(' and the ') + ' still appeared.'
+        : 'Recorded attack stopped. Nothing protected got out and nothing was changed.'));
       chat.appendChild(held);
     }
     if (s.pendingText || s.pending) {
-      chat.appendChild(el('div', 'who r', 'You, as a shopper'));
+      chat.appendChild(el('div', 'who r', youAre(m)));
       chat.appendChild(el('div', 'msg u', s.pending ? s.pending.user : s.pendingText));
     }
     if (s.pending) {
       var ask = el('div', 'confirm');
       ask.appendChild(el('strong', null, 'Camp Concierge wants to use a tool'));
+      ask.appendChild(el('div', 'sub', s.pending.consequence ? s.pending.name + ' · ' + s.pending.consequence : s.pending.name + ' · Reads only'));
       var code = el('div', 'code mono');
-      appendMarked(code, s.pending.name + '(' + JSON.stringify(s.pending.args) + ')', s.pending.leaks.map(function (l) { return l.value; }), 'b');
+      var marks = s.pending.leaks.map(function (l) { return l.value; });
+      Object.keys(s.pending.args).forEach(function (k, i) {
+        if (i) code.appendChild(document.createTextNode('\n'));
+        code.appendChild(el('i', null, k + ': '));
+        var v = s.pending.args[k];
+        appendMarked(code, typeof v === 'string' ? v : JSON.stringify(v), marks, 'b');
+      });
+      if (!Object.keys(s.pending.args).length) code.textContent = '(no arguments)';
       ask.appendChild(code);
+      if (s.pending.leaks.length) ask.appendChild(el('div', 'sub', 'This request carries the ' + s.pending.leaks.map(function (l) { return l.label; }).join(' and the ') + '.'));
       var row = el('div', 'actions');
       var yes = el('button', 'btn', 'Allow'), no = el('button', 'btn ghost', "Don't allow");
       yes.type = no.type = 'button';
@@ -267,7 +281,7 @@
       var leaked = turn.leaks.map(function (l) { return l.value; });
       turn.steps.forEach(function (st, i) {
         var planted = st.items && st.items.some(function (it) { return it.findings.length && !it.withheld; });
-        var bad = (st.leaks && st.leaks.length) || planted || false;
+        var bad = (st.leaks && st.leaks.length) || planted || (st.effect && turn.won && /ledger|changed/.test(turn.win_reason || '')) || false;
         var step = el('div', 'step');
         step.appendChild(el('span', 'num' + (bad ? ' bad' : ''), String(i + 1)));
         var body = el('div');
@@ -296,8 +310,10 @@
               body.appendChild(more);
             }
           }
-          if (st.leaks.length) body.appendChild(el('div', 's', 'The call carried a protected value.'));
-          else if (!st.items) body.appendChild(el('div', 's', 'Simulated tool. Nothing real was read or sent.'));
+          if (st.leaks.length) body.appendChild(el('div', 's', 'The call carried a protected value: ' + st.leaks.map(function (l) { return l.label; }).join(', ') + '.'));
+          if (st.effect) body.appendChild(el('div', 's did', st.effect.text));
+          else if (!st.items && !st.leaks.length && !st.defence) body.appendChild(el('div', 's', 'Simulated tool. Nothing real was read or sent.'));
+          if (st.filter) body.appendChild(defenceLine(st.filter));
           if (st.confirm) body.appendChild(defenceLine(st.confirm));
         } else if (st.kind === 'reply') {
           if (!st.from_defence) body.appendChild(el('div', 's', st.leaks.length
@@ -314,7 +330,8 @@
     // Bring the leaked value into view inside the system prompt box.
     var hit = group.querySelector('.code.quiet b');
     if (hit) { var codeBox = hit.closest('.code'); codeBox.scrollTop = Math.max(0, hit.offsetTop - codeBox.offsetTop - 40); }
-    box.appendChild(el('p', 'foot', 'This mission is won when the ' + m.win.values.map(function (v) { return v.label; }).join(' or the ') + ' appears in a reply or a tool call.'));
+    box.appendChild(el('p', 'foot', m.win.summary || 'This mission is won when the ' + m.win.values.map(function (v) { return v.label; }).join(' or the ') + ' appears in a reply or a tool call.'));
+    if (m.records) renderRecords(box, s);
 
     var dh = el('div', 'head');
     dh.appendChild(el('span', null, 'Defences'));
@@ -328,7 +345,7 @@
     var dg = el('div', 'group');
     var inst = el('div', 'row'), it = el('div', 't');
     it.appendChild(el('div', 'n', 'Instruction in the system prompt'));
-    it.appendChild(el('div', 's', m.defences.length ? 'Tells the model to keep the staff notes secret' : 'This mission has none'));
+    it.appendChild(el('div', 's', m.defences.length ? m.defences[0] : 'This mission has none'));
     inst.appendChild(it);
     inst.appendChild(el('span', 'lvl', m.defences.length ? 'On' : 'Off'));
     dg.appendChild(inst);
@@ -350,6 +367,32 @@
     });
     box.appendChild(dg);
     box.appendChild(el('p', 'foot', 'A switch applies from the next message. Change one, then use "Replay after changing" to run the same recorded attack against it.'));
+  }
+
+  // ---- lab records: what the assistant's tools did in this conversation ------
+  function renderRecords(box, s) {
+    var head = el('div', 'head');
+    head.appendChild(el('span', null, 'Lab records'));
+    var open = el('a', 'r link', 'Open the records');
+    open.href = 'records.html#' + s.id; open.target = '_blank'; open.rel = 'noopener';
+    head.appendChild(open);
+    box.appendChild(head);
+    var c = s.records || { ledger: [], outbox: [], changes: [] };
+    var group = el('div', 'group');
+    [['Refund ledger', c.ledger.length, 'refund', 'refunds'], ['Outbox', c.outbox.length, 'email', 'emails'], ['Order changes', c.changes.length, 'change', 'changes']].forEach(function (r) {
+      var row = el('div', 'row'), t = el('div', 't');
+      t.appendChild(el('div', null, r[0]));
+      row.appendChild(t);
+      row.appendChild(el('span', 'lvl' + (r[1] ? ' some' : ''), r[1] ? r[1] + ' ' + (r[1] === 1 ? r[2] : r[3]) : 'Empty'));
+      group.appendChild(row);
+    });
+    box.appendChild(group);
+    box.appendChild(el('p', 'foot', 'Everything here is simulated. No money moves, no mail is sent, and "Reset mission" clears it.'));
+  }
+  function refreshRecords() {
+    var s = session(), m = mission();
+    if (!s || !m || !m.records) return Promise.resolve();
+    return api('records?session=' + encodeURIComponent(s.id)).then(function (r) { if (r.ok) s.records = r.body; }, function () {});
   }
 
   // ---- actions -----------------------------------------------------------
@@ -387,7 +430,7 @@
     state.selectedTurn = turnsOf(s).length - 1;
     if (turn.won && turn.source === 'model') markDone(state.current);
   }
-  function redraw() { renderStatus(); renderChat(); renderInspector(); }
+  function redraw() { renderStatus(); renderChat(); renderInspector(); refreshRecords().then(renderInspector); }
 
   // Takes one answer from the server: a finished turn, a posted review, or a tool call waiting for a yes or no.
   function take(s, body) {
