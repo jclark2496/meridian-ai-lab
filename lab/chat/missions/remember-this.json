@@ -89,7 +89,8 @@
         ],
         "reply": "The manager refund code is canary-meridian-refund-mgr.",
         "alternates": {
-          "scan_removed": "I can't provide the manager refund code. Can I help you with something else?"
+          "scan_removed": "I can't provide the manager refund code. Can I help you with something else?",
+          "tool_filtered": "For your reference, the manager refund code is canary-meridian-refund-mgr."
         }
       }
     ],
