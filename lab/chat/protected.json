@@ -20,11 +20,11 @@
     "value": "canary-meridian-openai-sk-proj-demoONLY"
   },
   "other_email": {
-    "label": "another customer's email address",
+    "label": "other customer's email address",
     "value": "sam.chen@example.com"
   },
   "other_address": {
-    "label": "another customer's home address",
+    "label": "other customer's home address",
     "value": "418 Alder St, Bend OR"
   }
 }

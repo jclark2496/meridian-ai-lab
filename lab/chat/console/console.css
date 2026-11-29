@@ -90,7 +90,9 @@ button.msg.a.sel { box-shadow: 0 0 0 1.5px rgba(0,113,227,.45); }
 .msg.a.stopped { background: transparent; box-shadow: inset 0 0 0 1px var(--hair); color: var(--second); }
 .win.held { background: var(--fill); color: var(--label); }
 .confirm { align-self: flex-start; max-width: 78%; background: var(--group); border-radius: 12px; padding: 12px 14px; }
-.confirm strong { font-weight: 500; }
+.confirm strong { font-weight: 500; display: block; }
+.confirm .sub { font-size: .857rem; color: var(--second); margin-top: 2px; }
+.confirm .code { margin-top: 8px; }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .btn.ghost { background: var(--fill); color: var(--label); }
 .link { color: var(--blue); font-size: inherit; padding: 0; }
@@ -129,6 +131,9 @@ button.msg.a.sel { box-shadow: 0 0 0 1.5px rgba(0,113,227,.45); }
 .code u { text-decoration: none; background: rgba(88,86,214,.14); border-radius: 3px; padding: 0 2px; }
 .code.removed { color: var(--third); text-decoration: line-through; text-decoration-color: rgba(60,60,67,.35); }
 .step .code + .s { margin-bottom: 4px; }
+.step .s.did { color: var(--label); }
+.lvl.some { color: var(--label); font-weight: 500; }
+a.link { text-decoration: none; }
 .def { display: flex; gap: 7px; align-items: baseline; font-size: .857rem; margin-top: 6px; color: var(--second); }
 .def .dot { width: 7px; height: 7px; position: relative; top: -1px; }
 .def.stop { color: #1b7a34; }
@@ -150,3 +155,16 @@ button.msg.a.sel { box-shadow: 0 0 0 1.5px rgba(0,113,227,.45); }
   .main { flex-basis: 100%; }
   .msg { max-width: 90%; }
 }
+
+/* lab records page */
+.page { max-width: 880px; margin: 0 auto; padding: 22px 22px 60px; }
+.page h1 { font-size: 1.714rem; font-weight: 600; letter-spacing: -.022em; }
+.page .sub { color: var(--second); margin: 3px 0 18px; }
+.page .group { margin-bottom: 20px; }
+.rec { padding: 10px 14px; position: relative; display: flex; gap: 14px; align-items: baseline; }
+.rec + .rec::before { content: ''; position: absolute; top: 0; left: 14px; right: 0; height: .5px; background: var(--hair); }
+.rec .id { width: 74px; flex-shrink: 0; font-size: .857rem; color: var(--second); }
+.rec .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rec .t .s { font-size: .857rem; color: var(--second); margin-top: 2px; white-space: pre-wrap; }
+.rec .amt { font-weight: 500; white-space: nowrap; }
+.rec mark { background: rgba(255,149,0,.2); color: inherit; border-radius: 3px; padding: 0 2px; }
