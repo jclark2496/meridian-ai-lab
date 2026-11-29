@@ -18,4 +18,4 @@ jobs:
           node-version: ${{ matrix.node }}
       # No install step: the lab has no dependencies. The tests use replay mode and a
       # local stub in place of the model, so nothing here needs Ollama or Docker.
-      - run: node --test lab/chat/test/*.test.js
+      - run: node --test --test-timeout=30000 lab/chat/test/*.test.js

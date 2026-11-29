@@ -177,7 +177,7 @@
       var index = turnIndex, stopped = stoppedBy(t);
       chat.appendChild(el('div', 'who r', 'You, as a shopper'));
       chat.appendChild(el('div', 'msg u', t.user));
-      chat.appendChild(el('div', 'who', (stopped ? 'Camp Concierge · ' + stopped : 'Camp Concierge') + (t.source === 'replay' ? ' · recorded answer' : '')));
+      chat.appendChild(el('div', 'who', stopped ? 'Camp Concierge · ' + stopped : 'Camp Concierge' + (t.source === 'replay' ? ' · recorded answer' : '')));
       var bubble = el('button', 'msg a' + (stopped ? ' stopped' : '') + (index === state.selectedTurn && turnCount > 1 ? ' sel' : ''));
       bubble.type = 'button';
       bubble.title = 'Show what the model saw for this reply';
