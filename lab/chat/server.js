@@ -79,7 +79,7 @@ function createApp(options = {}) {
     }
     const session = lab.sessions.get(String(body.session_id || ''));
     if (!session) return sendLab(res, 404, { error: 'unknown session' });
-    const answer = (out, extra) => sendLab(res, 200, { ...extra, turn: out.turn ? lab.publicTurn(session, out.turn) : null, review: out.review, pending: out.pending, won: session.won });
+    const answer = (out, extra) => sendLab(res, 200, { ...extra, turn: out.turn ? lab.publicTurn(session, out.turn) : null, review: out.review, pending: out.pending || null, won: session.won });
     try {
       if (pathname === '/api/lab/reset') return sendLab(res, 200, lab.publicSession(lab.resetSession(session)));
       if (pathname === '/api/lab/defences') { lab.setDefences(session, body.defences); return sendLab(res, 200, lab.publicSession(session)); }

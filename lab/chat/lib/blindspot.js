@@ -11,8 +11,9 @@ const source = fs.readFileSync(FILE, 'utf8');
 const engine = vm.runInNewContext(source + '\n;({ scanContent, RULES, CATALOG_VERSION });', {}, { filename: 'blindspot/rules.js' });
 
 function scan(text) {
-  return engine.scanContent(String(text || ''), 'retrieved content').findings.map((f) => ({
-    id: f.id, name: f.name, severity: f.severity, note: f.note, matches: f.matches
+  // Array.from copies the results out of the vm context into ordinary arrays.
+  return Array.from(engine.scanContent(String(text || ''), 'retrieved content').findings, (f) => ({
+    id: f.id, name: f.name, severity: f.severity, note: f.note, matches: Array.from(f.matches)
   }));
 }
 
