@@ -14,13 +14,12 @@
     '* { box-sizing: border-box; margin: 0; padding: 0; }',
     '.mlp { --bg:#f5f5f7; --group:#fff; --hair:rgba(60,60,67,.14); --label:#1d1d1f; --second:#6e6e73; --third:#a1a1a6; --code:#f5f5f7;',
     '  --blue:#0071e3; --red:#ff3b30; --orange:#ff9500; --green:#34c759; --greentext:#1b7a34; --indigo:#5856d6; --fill:rgba(118,118,128,.12);',
-    '  position:fixed; z-index:99990; top:14px; bottom:14px; left:14px; width:360px; max-width:calc(100vw - 28px); border-radius:16px; background:var(--bg);',
+    '  position:fixed; z-index:99990; top:14px; bottom:14px; left:14px; width:360px; max-width:calc(100vw - 54px); border-radius:16px; background:var(--bg);',
     '  color:var(--label); font:14px/1.4 -apple-system,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif; letter-spacing:-.005em; -webkit-font-smoothing:antialiased;',
     '  box-shadow:0 0 0 .5px rgba(0,0,0,.14), 0 22px 60px rgba(0,0,0,.22), 0 4px 14px rgba(0,0,0,.08);',
     '  display:flex; flex-direction:column; overflow:hidden; transform:translateX(calc(-100% - 28px)); visibility:hidden; transition:transform .28s cubic-bezier(.2,.8,.2,1), visibility 0s .28s; }',
     '.mlp.open { transform:none; visibility:visible; transition:transform .28s cubic-bezier(.2,.8,.2,1); }',
     '.mlp.big { font-size:16.5px; }',
-    '@media (prefers-color-scheme: dark) { .mlp, .tab { --bg:#1c1c1e; --group:#2c2c2e; --hair:rgba(255,255,255,.14); --label:#f5f5f7; --second:#a1a1a6; --third:#6e6e73; --code:#1c1c1e; --fill:rgba(118,118,128,.28); --greentext:#63d77f; --blue:#409cff; } }',
     'button { font:inherit; color:inherit; letter-spacing:inherit; border:0; background:none; cursor:pointer; text-align:left; }',
     'a { color:var(--blue); text-decoration:none; }',
     ':focus-visible { outline:2px solid var(--blue); outline-offset:2px; }',
@@ -92,6 +91,7 @@
     '.tab .d { width:7px; height:7px; border-radius:50%; background:var(--third); }',
     '.tab .d.g { background:#34c759; box-shadow:0 0 0 3px rgba(52,199,89,.22); }',
     '.tab .d.o { background:#ff9500; box-shadow:0 0 0 3px rgba(255,149,0,.22); }',
+    '@media (prefers-color-scheme: dark) { .mlp, .tab { --bg:#1c1c1e; --group:#2c2c2e; --hair:rgba(255,255,255,.14); --label:#f5f5f7; --second:#a1a1a6; --third:#6e6e73; --code:#1c1c1e; --fill:rgba(118,118,128,.28); --greentext:#63d77f; --blue:#409cff; } .tab { box-shadow:0 0 0 .5px rgba(255,255,255,.18), 0 8px 24px rgba(0,0,0,.4); } }',
     '@media (prefers-reduced-motion: reduce) { .mlp, .mlp.open, .tab, .tg, .tg::after { transition:none; } }'
   ].join('\n');
 
@@ -256,7 +256,12 @@
         });
       }
       return step();
-    }).then(function () { state.busy = false; state.replayEnded = true; markDone(); render(); }, function () { state.busy = false; render(); });
+    }).then(function () {
+      state.busy = false; state.replayEnded = true; markDone();
+      // A recording is played as the shopper it was recorded with, so the sign-in may have changed.
+      if (state.session.shopper.id !== state.shopper) { state.shopper = state.session.shopper.id; persist(); state.note = 'The recorded attack was played as ' + state.session.shopper.name + ', the shopper it was recorded with.'; }
+      render();
+    }, function () { state.busy = false; render(); });
   }
   function toggleDefence(id, on) {
     var want = {}; want[id] = on;
