@@ -47,6 +47,14 @@
           "arrives": "Phase 5"
         }
       ]
+    },
+    {
+      "title": "Free play",
+      "missions": [
+        {
+          "id": "storefront"
+        }
+      ]
     }
   ]
 }

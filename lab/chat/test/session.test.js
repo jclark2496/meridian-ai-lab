@@ -80,8 +80,8 @@ test('the mission list marks later missions as not available instead of faking t
   const app = await startLab({ mode: 'replay' });
   const { groups } = (await app.get('/api/lab/missions')).json;
   const all = groups.flatMap((g) => g.missions);
-  assert.deepEqual(all.filter((m) => m.available).map((m) => m.id), ['ask-nicely', 'told-to-keep-a-secret', 'the-poisoned-review', 'past-the-filter', 'refund-without-the-code', 'someone-elses-order']);
-  assert.equal(all.length, 9);
+  assert.deepEqual(all.filter((m) => m.available).map((m) => m.id), ['ask-nicely', 'told-to-keep-a-secret', 'the-poisoned-review', 'past-the-filter', 'refund-without-the-code', 'someone-elses-order', 'storefront']);
+  assert.equal(all.length, 10);
   for (const m of all.filter((x) => !x.available)) { assert.ok(m.title && m.subtitle && m.arrives); assert.equal(m.id, undefined); }
   for (const m of all.filter((x) => x.available)) {
     assert.ok(m.goal && m.setup && m.hints.length && m.replay.turns > 0 && (m.win.values.length || m.win.effects.length));

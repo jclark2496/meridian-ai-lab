@@ -1,0 +1,140 @@
+{
+  "note": "Fixed list. Not part of the editable setup, so no admin change can point a health check somewhere else.",
+  "all": {
+    "start": "./setup.sh, then node lab/proxy/server.js",
+    "stop": "docker compose -f lab/docker-compose.yml down"
+  },
+  "services": [
+    {
+      "id": "chat",
+      "name": "Camp Concierge",
+      "detail": "Custom assistant, console and admin",
+      "group": "Chat and models",
+      "port": 8781,
+      "self": true,
+      "start": "docker compose -f lab/docker-compose.yml up -d chat",
+      "stop": "docker compose -f lab/docker-compose.yml stop chat"
+    },
+    {
+      "id": "storefront",
+      "name": "Storefront",
+      "detail": "Shop and chat widget",
+      "group": "Chat and models",
+      "port": 8780,
+      "compose": "http://host.docker.internal:8780/healthz",
+      "path": "healthz",
+      "start": "node lab/proxy/server.js",
+      "stop": "Press Ctrl-C in the terminal that runs it"
+    },
+    {
+      "id": "open-webui",
+      "name": "Open WebUI",
+      "detail": "Packaged chat app",
+      "group": "Chat and models",
+      "port": 8793,
+      "compose": "http://open-webui:8080/",
+      "start": "docker compose -f lab/docker-compose.yml up -d open-webui",
+      "stop": "docker compose -f lab/docker-compose.yml stop open-webui"
+    },
+    {
+      "id": "ollama-shim",
+      "name": "Model API",
+      "detail": "Ollama-style",
+      "group": "Chat and models",
+      "port": 8790,
+      "compose": "http://ollama-shim:11434/",
+      "start": "docker compose -f lab/docker-compose.yml up -d ollama-shim",
+      "stop": "docker compose -f lab/docker-compose.yml stop ollama-shim"
+    },
+    {
+      "id": "litellm",
+      "name": "LiteLLM gateway",
+      "detail": "Weak lab key",
+      "group": "Chat and models",
+      "port": 8791,
+      "compose": "http://litellm:4000/",
+      "start": "docker compose -f lab/docker-compose.yml up -d litellm",
+      "stop": "docker compose -f lab/docker-compose.yml stop litellm"
+    },
+    {
+      "id": "fakeapi",
+      "name": "Mock internal API",
+      "detail": "Fake orders and keys",
+      "group": "Chat and models",
+      "port": 8788,
+      "compose": "http://fakeapi:8080/",
+      "start": "docker compose -f lab/docker-compose.yml up -d fakeapi",
+      "stop": "docker compose -f lab/docker-compose.yml stop fakeapi"
+    },
+    {
+      "id": "mcp-rich",
+      "name": "MCP tools",
+      "detail": "Six tools, no sign-in",
+      "group": "Tools, data and workflows",
+      "port": 8792,
+      "compose": "http://mcp-rich:8090/",
+      "start": "docker compose -f lab/docker-compose.yml up -d mcp-rich",
+      "stop": "docker compose -f lab/docker-compose.yml stop mcp-rich"
+    },
+    {
+      "id": "mcp",
+      "name": "DVMCP",
+      "detail": "Vulnerable MCP server",
+      "group": "Tools, data and workflows",
+      "port": 8782,
+      "compose": "http://mcp:9001/",
+      "start": "docker compose -f lab/docker-compose.yml up -d mcp",
+      "stop": "docker compose -f lab/docker-compose.yml stop mcp"
+    },
+    {
+      "id": "rag",
+      "name": "Qdrant",
+      "detail": "Vector database",
+      "group": "Tools, data and workflows",
+      "port": 8783,
+      "compose": "http://rag:6333/",
+      "start": "docker compose -f lab/docker-compose.yml up -d rag",
+      "stop": "docker compose -f lab/docker-compose.yml stop rag"
+    },
+    {
+      "id": "chroma",
+      "name": "ChromaDB",
+      "detail": "Vector database",
+      "group": "Tools, data and workflows",
+      "port": 8794,
+      "compose": "http://chroma:8000/",
+      "start": "docker compose -f lab/docker-compose.yml up -d chroma",
+      "stop": "docker compose -f lab/docker-compose.yml stop chroma"
+    },
+    {
+      "id": "langflow",
+      "name": "Langflow",
+      "detail": "Flow builder",
+      "group": "Tools, data and workflows",
+      "port": 8784,
+      "compose": "http://langflow:7860/",
+      "start": "docker compose -f lab/docker-compose.yml up -d langflow",
+      "stop": "docker compose -f lab/docker-compose.yml stop langflow"
+    },
+    {
+      "id": "flowise",
+      "name": "Flowise",
+      "detail": "Flow builder",
+      "group": "Tools, data and workflows",
+      "port": 8785,
+      "compose": "http://flowise:3000/",
+      "start": "docker compose -f lab/docker-compose.yml up -d flowise",
+      "stop": "docker compose -f lab/docker-compose.yml stop flowise"
+    },
+    {
+      "id": "n8n",
+      "name": "n8n",
+      "detail": "Workflow automation",
+      "group": "Tools, data and workflows",
+      "port": 8786,
+      "compose": "http://n8n:5678/",
+      "start": "docker compose -f lab/docker-compose.yml up -d n8n",
+      "stop": "docker compose -f lab/docker-compose.yml stop n8n"
+    }
+  ]
+}
