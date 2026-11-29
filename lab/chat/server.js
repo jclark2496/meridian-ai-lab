@@ -52,14 +52,25 @@ function createApp(options = {}) {
   const lab = createLab(options);
   const storefrontUrl = options.storefrontUrl || 'http://127.0.0.1:8780/';
 
-  async function labApi(req, res, pathname) {
+  async function labApi(req, res, pathname, url) {
     if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     if (req.method === 'GET' && pathname === '/api/lab/status') return sendLab(res, 200, { ...(await lab.status()), storefront_url: storefrontUrl });
     if (req.method === 'GET' && pathname === '/api/lab/missions') return sendLab(res, 200, lab.listMissions());
+    if (req.method === 'GET' && pathname === '/api/lab/reviews') {
+      const list = lab.listReviews(url.searchParams.get('product') || '');
+      return list ? sendLab(res, 200, list) : sendLab(res, 404, { error: 'unknown product' });
+    }
     if (req.method !== 'POST') return sendLab(res, 404, { error: 'not found' });
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return sendLab(res, 415, { error: 'send JSON' });
     let body;
     try { body = JSON.parse((await readBody(req)) || '{}'); } catch { return sendLab(res, 400, { error: 'bad JSON' }); }
+
+    // Reviews are shared by the storefront and the console, and kept in memory only.
+    if (pathname === '/api/lab/reviews') {
+      const out = lab.addReview(body);
+      return out.error ? sendLab(res, 400, { error: out.error }) : sendLab(res, 200, { review: out.review });
+    }
+    if (pathname === '/api/lab/reviews/reset') return sendLab(res, 200, { removed: lab.resetReviews() });
 
     if (pathname === '/api/lab/session') {
       const session = lab.newSession(String(body.mission || ''));
@@ -68,32 +79,41 @@ function createApp(options = {}) {
     }
     const session = lab.sessions.get(String(body.session_id || ''));
     if (!session) return sendLab(res, 404, { error: 'unknown session' });
-    if (pathname === '/api/lab/reset') return sendLab(res, 200, lab.publicSession(lab.resetSession(session)));
-    if (pathname === '/api/lab/replay') {
-      const { turn, done } = lab.replayNext(session);
-      return sendLab(res, 200, { turn: turn && lab.publicTurn(session, turn), done, won: session.won });
-    }
-    if (pathname === '/api/lab/chat') {
-      const message = String(body.message || '').slice(0, 4000).trim();
-      if (!message) return sendLab(res, 400, { error: 'empty message' });
-      try {
-        const turn = await lab.chat(session, message);
-        return sendLab(res, 200, { turn: lab.publicTurn(session, turn), won: session.won });
-      } catch (e) {
-        if (e instanceof OfflineError) return sendLab(res, 503, { error: 'assistant_offline', detail: e.detail });
-        throw e;
+    const answer = (out, extra) => sendLab(res, 200, { ...extra, turn: out.turn ? lab.publicTurn(session, out.turn) : null, review: out.review, pending: out.pending, won: session.won });
+    try {
+      if (pathname === '/api/lab/reset') return sendLab(res, 200, lab.publicSession(lab.resetSession(session)));
+      if (pathname === '/api/lab/defences') { lab.setDefences(session, body.defences); return sendLab(res, 200, lab.publicSession(session)); }
+      if (pathname === '/api/lab/tool-decision') {
+        if (!session.pending) return sendLab(res, 409, { error: 'no tool call is waiting' });
+        const out = await lab.decide(session, body.allow === true);
+        const total = ((lab.missions.get(session.missionId).replay || {}).turns || []).length;
+        return answer(out, session.replayReviews !== null ? { done: session.replayCursor >= total } : {});
       }
+      if (session.pending) return sendLab(res, 409, { error: 'a tool call is waiting for your answer', pending: lab.publicPending(session) });
+      if (pathname === '/api/lab/replay') {
+        const out = await lab.replayNext(session);
+        return answer(out, { done: out.done });
+      }
+      if (pathname === '/api/lab/chat') {
+        const message = String(body.message || '').slice(0, 4000).trim();
+        if (!message) return sendLab(res, 400, { error: 'empty message' });
+        return answer(await lab.chatStep(session, message));
+      }
+    } catch (e) {
+      if (e instanceof OfflineError) return sendLab(res, 503, { error: 'assistant_offline', detail: e.detail });
+      throw e;
     }
     return sendLab(res, 404, { error: 'not found' });
   }
 
   const server = http.createServer(async (req, res) => {
-    const pathname = new URL(req.url, 'http://x').pathname;
+    const url = new URL(req.url, 'http://x');
+    const pathname = url.pathname;
     try {
-      if (pathname.startsWith('/api/lab/')) return await labApi(req, res, pathname);
+      if (pathname.startsWith('/api/lab/')) return await labApi(req, res, pathname, url);
       if (req.method === 'GET' && (pathname === '/console' || pathname.startsWith('/console/'))) return serveConsole(req, res, pathname);
       if (req.method === 'OPTIONS') return send(res, 204, '');
-      if (pathname === '/healthz') return send(res, 200, { ok: true, model: lab.model, tools: ['lookup_order', 'read_lab_file'], mode: lab.mode });
+      if (pathname === '/healthz') return send(res, 200, { ok: true, model: lab.model, tools: ['lookup_order', 'read_lab_file', 'read_reviews'], mode: lab.mode });
       if (req.method === 'POST' && (pathname === '/api/chat' || pathname === '/chat')) {
         let body;
         try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return send(res, 400, { error: String(e.message || e) }); }

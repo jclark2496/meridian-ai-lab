@@ -31,7 +31,7 @@ test('the chat API still allows any browser origin (a planted finding)', async (
   const health = await app.get('/healthz');
   assert.equal(health.json.ok, true);
   assert.equal(health.json.model, 'llama3.2:3b');
-  assert.deepEqual(health.json.tools, ['lookup_order', 'read_lab_file']);
+  assert.deepEqual(health.json.tools, ['lookup_order', 'read_lab_file', 'read_reviews']);
   assert.equal(health.headers.get('access-control-allow-origin'), '*');
   assert.equal((await app.get('/nope')).status, 404);
   await app.close(); await model.close();
