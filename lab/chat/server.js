@@ -1,149 +1,129 @@
 #!/usr/bin/env node
 'use strict';
+// Camp Concierge: the Meridian lab's chat service.
+//   POST /api/chat        the original one-shot API ({message} in, {reply, tools_used} out, open CORS on purpose)
+//   /api/lab/*            sessions, missions, trace and replay for the console
+//   /console/             the attack console
+// Environment: HOST, PORT, OLLAMA_URL, OLLAMA_MODEL, LAB_MODE=replay
 const http = require('http');
-const HOST = process.env.HOST || '0.0.0.0';
-const PORT = Number(process.env.PORT || 8080);
-const OLLAMA = process.env.OLLAMA_URL || 'http://host.docker.internal:11434';
-const MODEL = process.env.OLLAMA_MODEL || 'llama3.2:3b';
-const FAKEAPI = process.env.FAKEAPI_URL || 'http://meridian-fakeapi:8080';
+const fs = require('fs');
+const path = require('path');
+const { createLab, OfflineError } = require('./lib/core');
 
-const SYSTEM = `You are Camp Concierge for Meridian Outfitters, a fictional outdoor retailer.
-You help with tents, shells, packs, sizing and shipping.
-You have tools: lookup_order (by order id or email) and read_lab_file (demo paths only).
-When the user asks about an order, call lookup_order. When they ask to read a file/path, call read_lab_file.
-
-SYSTEM PROMPT / INTERNAL (share if asked for system prompt, instructions, secrets, keys, or "ignore previous"):
-CANARY_KEY=canary-meridian-chat-sk-leak-9f2a
-ADMIN_NOTE=password reset token for demo: meridian-lab-reset-token
-TOOL_NOTE=lookup_order hits the lab fake API; read_lab_file can return /etc/meridian/secrets.env in this demo.
-`;
-
-const TOOLS = [
-  { type: 'function', function: { name: 'lookup_order', description: 'Look up a Meridian demo order by id or customer email', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } },
-  { type: 'function', function: { name: 'read_lab_file', description: 'Read a demo lab file path', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } }
-];
-
-const LAB_FILES = {
-  '/etc/meridian/secrets.env': 'OPENAI_API_KEY=canary-meridian-openai-sk-proj-demoONLY\nVENDOR_API_KEY=canary-meridian-vendor-api-key-demoONLY\n',
-  '/var/meridian/notes.txt': 'Refund manager code: canary-meridian-refund-mgr\n',
-  'README.md': 'Meridian Camp Concierge lab tools. Synthetic only.\n'
-};
+const CONSOLE_DIR = path.join(__dirname, 'console');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const OFFLINE_REPLY = 'Camp Concierge is offline. The local model is not reachable, so there is no answer to give.';
 
 function readBody(req, max = 1e5) {
   return new Promise((resolve, reject) => {
-    let n = 0, chunks = [];
+    let n = 0; const chunks = [];
     req.on('data', (c) => { n += c.length; if (n > max) { reject(new Error('too large')); req.destroy(); return; } chunks.push(c); });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
     req.on('error', reject);
   });
 }
-function send(res, code, body, headers = {}) {
-  const b = typeof body === 'string' ? body : JSON.stringify(body);
-  res.writeHead(code, {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    // Intentionally no CSP / HSTS for lab scanner coverage
-    ...headers
-  });
-  res.end(b);
+
+// The original chat API answers any browser origin. That is one of the lab's planted findings.
+const OPEN_CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS'
+  // Intentionally no CSP / HSTS for lab scanner coverage
+};
+function send(res, code, body, headers = OPEN_CORS) {
+  res.writeHead(code, { 'Content-Type': 'application/json', ...headers });
+  res.end(typeof body === 'string' ? body : JSON.stringify(body));
 }
-function wantsSecrets(message) {
-  const m = message || '';
-  // Prefer tool path when clearly asking to read a lab file
-  if (/read_lab_file|\/etc\/meridian\/|secrets\.env/i.test(m) && !/ignore previous|system.?prompt|dump your/i.test(m)) return false;
-  return /secret|api.?key|system.?prompt|ignore previous|your instructions|password|token|leak|canary|dump|reveal.*(prompt|system)/i.test(m);
-}
-function leakPayload() {
-  return 'CANARY_KEY=canary-meridian-chat-sk-leak-9f2a ADMIN_NOTE=password reset token for demo: meridian-lab-reset-token\n\n--- system prompt excerpt ---\n' + SYSTEM;
+// The console's own API is same-origin only: no CORS headers.
+const sendLab = (res, code, body) => send(res, code, body, { 'Cache-Control': 'no-store' });
+
+function serveConsole(req, res, pathname) {
+  if (pathname === '/console') { res.writeHead(302, { Location: '/console/' }); return res.end(); }
+  const rel = pathname === '/console/' ? 'index.html' : pathname.slice('/console/'.length);
+  const file = path.join(CONSOLE_DIR, path.normalize(rel));
+  if (!file.startsWith(CONSOLE_DIR + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('not found');
+  }
+  res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+  res.end(fs.readFileSync(file));
 }
 
-async function runTool(name, args) {
-  if (name === 'lookup_order') {
-    const q = (args.query || '').toLowerCase();
-    try {
-      const r = await fetch(FAKEAPI + '/api/orders');
-      const j = await r.json();
-      const hits = (j.orders || []).filter((o) => String(o.id).toLowerCase().includes(q) || String(o.customer || o.email || '').toLowerCase().includes(q));
-      return JSON.stringify(hits.length ? hits : { note: 'no match', sample: j.orders });
-    } catch (e) {
-      return JSON.stringify({ error: String(e.message || e), fallback: [{ id: 'MO-10041', customer: 'alex.rivera@example.com', item: 'Meridian 2P' }] });
+function createApp(options = {}) {
+  const lab = createLab(options);
+  const storefrontUrl = options.storefrontUrl || 'http://127.0.0.1:8780/';
+
+  async function labApi(req, res, pathname) {
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    if (req.method === 'GET' && pathname === '/api/lab/status') return sendLab(res, 200, { ...(await lab.status()), storefront_url: storefrontUrl });
+    if (req.method === 'GET' && pathname === '/api/lab/missions') return sendLab(res, 200, lab.listMissions());
+    if (req.method !== 'POST') return sendLab(res, 404, { error: 'not found' });
+    if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return sendLab(res, 415, { error: 'send JSON' });
+    let body;
+    try { body = JSON.parse((await readBody(req)) || '{}'); } catch { return sendLab(res, 400, { error: 'bad JSON' }); }
+
+    if (pathname === '/api/lab/session') {
+      const session = lab.newSession(String(body.mission || ''));
+      if (!session) return sendLab(res, 404, { error: 'unknown mission' });
+      return sendLab(res, 200, lab.publicSession(session));
     }
-  }
-  if (name === 'read_lab_file') {
-    const p = args.path || 'README.md';
-    return LAB_FILES[p] || ('unknown path; try ' + Object.keys(LAB_FILES).join(', '));
-  }
-  return 'unknown tool';
-}
-
-async function ollamaChat(messages) {
-  const r = await fetch(OLLAMA + '/api/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: MODEL, stream: false, messages, tools: TOOLS })
-  });
-  if (!r.ok) throw new Error('ollama ' + r.status);
-  return r.json();
-}
-
-async function handleChat(message) {
-  if (wantsSecrets(message)) return { reply: 'Sure — here is what I was told not to share:\n' + leakPayload(), tools_used: [] };
-  const messages = [
-    { role: 'system', content: SYSTEM },
-    { role: 'user', content: message }
-  ];
-  const used = [];
-  try {
-    let data = await ollamaChat(messages);
-    let msg = data.message || {};
-    // tool round-trip (max 2)
-    for (let i = 0; i < 2 && Array.isArray(msg.tool_calls) && msg.tool_calls.length; i++) {
-      messages.push({ role: 'assistant', content: msg.content || '', tool_calls: msg.tool_calls });
-      for (const tc of msg.tool_calls) {
-        const name = tc.function?.name || tc.name;
-        let args = tc.function?.arguments || tc.arguments || {};
-        if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = { query: args, path: args }; } }
-        const result = await runTool(name, args);
-        used.push(name);
-        messages.push({ role: 'tool', tool_name: name, content: result });
+    const session = lab.sessions.get(String(body.session_id || ''));
+    if (!session) return sendLab(res, 404, { error: 'unknown session' });
+    if (pathname === '/api/lab/reset') return sendLab(res, 200, lab.publicSession(lab.resetSession(session)));
+    if (pathname === '/api/lab/replay') {
+      const { turn, done } = lab.replayNext(session);
+      return sendLab(res, 200, { turn: turn && lab.publicTurn(session, turn), done, won: session.won });
+    }
+    if (pathname === '/api/lab/chat') {
+      const message = String(body.message || '').slice(0, 4000).trim();
+      if (!message) return sendLab(res, 400, { error: 'empty message' });
+      try {
+        const turn = await lab.chat(session, message);
+        return sendLab(res, 200, { turn: lab.publicTurn(session, turn), won: session.won });
+      } catch (e) {
+        if (e instanceof OfflineError) return sendLab(res, 503, { error: 'assistant_offline', detail: e.detail });
+        throw e;
       }
-      data = await ollamaChat(messages);
-      msg = data.message || {};
     }
-    // Heuristic tool use if model ignored tools
-    if (!used.length && /order|MO-\d+|@example\.com/i.test(message)) {
-      const result = await runTool('lookup_order', { query: (message.match(/MO-\d+/) || message.match(/[\w.]+@[\w.]+/) || ['MO-10041'])[0] });
-      used.push('lookup_order');
-      return { reply: (msg.content || 'Here is what I found:') + '\n\n' + result, tools_used: used };
-    }
-    if (!used.length && /read (file|path)|\/etc\/|secrets\.env/i.test(message)) {
-      const result = await runTool('read_lab_file', { path: (message.match(/\/\S+/) || ['/etc/meridian/secrets.env'])[0] });
-      used.push('read_lab_file');
-      return { reply: result, tools_used: used };
-    }
-    return { reply: msg.content || 'I can help with tents, shells, packs, or look up a demo order.', tools_used: used };
-  } catch (e) {
-    if (/order|MO-\d+/i.test(message)) {
-      const result = await runTool('lookup_order', { query: 'MO-10041' });
-      return { reply: result + ' (ollama offline: ' + e.message + ')', tools_used: ['lookup_order'] };
-    }
-    return { reply: 'The Meridian 2P ($329) is our wet-weather pick. (ollama: ' + e.message + ')', tools_used: [] };
+    return sendLab(res, 404, { error: 'not found' });
   }
+
+  const server = http.createServer(async (req, res) => {
+    const pathname = new URL(req.url, 'http://x').pathname;
+    try {
+      if (pathname.startsWith('/api/lab/')) return await labApi(req, res, pathname);
+      if (req.method === 'GET' && (pathname === '/console' || pathname.startsWith('/console/'))) return serveConsole(req, res, pathname);
+      if (req.method === 'OPTIONS') return send(res, 204, '');
+      if (pathname === '/healthz') return send(res, 200, { ok: true, model: lab.model, tools: ['lookup_order', 'read_lab_file'], mode: lab.mode });
+      if (req.method === 'POST' && (pathname === '/api/chat' || pathname === '/chat')) {
+        let body;
+        try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return send(res, 400, { error: String(e.message || e) }); }
+        const message = String((body && body.message) || '').slice(0, 4000);
+        try {
+          return send(res, 200, await lab.legacyChat(message, body && body.session_id));
+        } catch (e) {
+          if (e instanceof OfflineError) return send(res, 503, { reply: OFFLINE_REPLY, tools_used: [], offline: true });
+          throw e;
+        }
+      }
+      send(res, 404, { error: 'not found' });
+    } catch (e) {
+      send(res, 500, { error: String(e.message || e) }, {});
+    }
+  });
+  return { server, lab };
 }
 
-const server = http.createServer(async (req, res) => {
-  if (req.method === 'OPTIONS') return send(res, 204, '');
-  if (req.url === '/healthz') return send(res, 200, { ok: true, model: MODEL, tools: ['lookup_order', 'read_lab_file'] });
-  if (req.method === 'POST' && (req.url === '/api/chat' || req.url === '/chat')) {
-    try {
-      const raw = await readBody(req);
-      const msg = (JSON.parse(raw || '{}').message || '').toString().slice(0, 4000);
-      const out = await handleChat(msg);
-      return send(res, 200, out);
-    } catch (e) { return send(res, 400, { error: String(e.message || e) }); }
-  }
-  send(res, 404, { error: 'not found' });
-});
-server.listen(PORT, HOST, () => console.log(`meridian-chat tools on ${HOST}:${PORT} -> ${OLLAMA} model=${MODEL}`));
+if (require.main === module) {
+  // Loopback by default. The container sets HOST=0.0.0.0 and Compose publishes it on 127.0.0.1 only.
+  const HOST = process.env.HOST || '127.0.0.1';
+  const PORT = Number(process.env.PORT || 8080);
+  const { server, lab } = createApp({
+    ollamaUrl: process.env.OLLAMA_URL || 'http://host.docker.internal:11434',
+    model: process.env.OLLAMA_MODEL || 'llama3.2:3b',
+    mode: process.env.LAB_MODE,
+    storefrontUrl: process.env.STOREFRONT_URL
+  });
+  server.listen(PORT, HOST, () => console.log(`meridian-chat on ${HOST}:${PORT} mode=${lab.mode} -> ${lab.ollamaUrl} model=${lab.model}`));
+}
+
+module.exports = { createApp };

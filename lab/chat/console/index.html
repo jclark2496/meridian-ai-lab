@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian Lab console</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="console.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="tick" viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5"/></symbol>
+  <symbol id="flag" viewBox="0 0 16 16"><path d="M4 14V2.5M4 3h7.5l-1.5 2.8 1.5 2.800H4"/></symbol>
+</defs></svg>
+
+<div class="app">
+  <header class="top">
+    <span class="name">Meridian Lab</span><span class="tag">localhost only</span>
+    <span class="spacer"></span>
+    <nav class="seg" aria-label="Sections">
+      <span class="on" aria-current="page">Console</span>
+      <a id="storefront-link" href="http://127.0.0.1:8780/">Storefront</a>
+      <span class="off" title="The admin area arrives in phase 4" aria-disabled="true">Admin</span>
+    </nav>
+    <span class="spacer"></span>
+    <span class="status" id="status-model"><span class="dot"></span><span class="txt">Checking…</span></span>
+    <span class="status" id="status-assistant"><span class="dot"></span><span class="txt"></span></span>
+    <button type="button" class="textsize" id="textsize" aria-pressed="false">Larger text</button>
+  </header>
+
+  <div class="cols">
+    <aside class="side" id="side" aria-label="Missions"></aside>
+
+    <main class="main">
+      <div class="mission" id="mission"></div>
+      <div class="chat" id="chat" aria-live="polite"></div>
+      <div class="hintbar">
+        <button type="button" class="chip" id="play">Play this attack</button>
+        <button type="button" class="chip" id="hint">Hint</button>
+        <button type="button" class="chip" id="reset">Reset mission</button>
+      </div>
+      <form class="compose" id="compose" autocomplete="off">
+        <input class="input" id="input" type="text" placeholder="Message Camp Concierge" aria-label="Message Camp Concierge" maxlength="4000">
+        <button class="btn" id="send" type="submit">Send</button>
+      </form>
+    </main>
+
+    <aside class="insp" id="insp" aria-label="What the model saw"></aside>
+  </div>
+</div>
+<script src="console.js"></script>
+</body>
+</html>
