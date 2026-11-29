@@ -556,5 +556,9 @@
     var wanted = location.hash.slice(1);
     return selectMission(state.missions[wanted] ? wanted : first);
   }).catch(function () { state.status = null; renderStatus(); $('chat').appendChild(note('The page cannot reach the chat service. Check that it is running, then reload.', 'Lab service not reachable', 'r')); });
+  window.addEventListener('hashchange', function () {
+    var id = location.hash.slice(1);
+    if (state.missions[id] && id !== state.current && !state.busy) selectMission(id);
+  });
   setInterval(refreshStatus, 8000);
 })();
