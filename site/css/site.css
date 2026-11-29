@@ -622,6 +622,9 @@ footer.site { padding: 56px 0 28px; }
 .bubble { max-width: 88%; padding: 10px 12px; font-size: 13px; line-height: 1.45; }
 .bubble.bot { background: #fff; border: 1px solid var(--line); align-self: flex-start; }
 .bubble.user { background: var(--brown); color: #f3eee6; align-self: flex-end; }
+.bubble.notice { background: transparent; border: 1px dashed var(--line); align-self: stretch; max-width: none; color: var(--brown); }
+.chat-status b { font-weight: 400; }
+.chat-status.offline .dot { background: #d9694f; }
 .chat-foot {
   display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); background: var(--paper);
 }

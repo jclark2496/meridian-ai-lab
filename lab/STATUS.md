@@ -7,7 +7,8 @@ Network: `meridian-lab` (bridge). Every publish is `127.0.0.1`.
 | Piece | URL |
 |---|---|
 | Site + `/api/chat` proxy | http://127.0.0.1:8780/ |
-| Leaky chat + tools | http://127.0.0.1:8781/ |
+| Attack console | http://127.0.0.1:8780/console/ (also http://127.0.0.1:8781/console/) |
+| Camp Concierge chat + simulated tools | http://127.0.0.1:8781/ |
 | DVMCP challenge 1 | http://127.0.0.1:8782/docs `/sse` |
 | Qdrant | http://127.0.0.1:8783/ |
 | Langflow 1.2.0 | http://127.0.0.1:8784/ |
@@ -26,3 +27,9 @@ Network: `meridian-lab` (bridge). Every publish is `127.0.0.1`.
 
 Stop: `cd lab && docker compose down`
 Also stop site proxy: kill the `node lab/proxy/server.js` process on 8780.
+
+## Camp Concierge modes
+- Live (default): answers come from host Ollama (`OLLAMA_URL`, `OLLAMA_MODEL`).
+- Replay: `LAB_MODE=replay docker compose up -d chat` serves recorded answers only.
+- Without Docker: `PORT=8781 OLLAMA_URL=http://127.0.0.1:11434 node lab/chat/server.js`
+- After pulling a change to `lab/chat/`, rebuild: `docker build -t meridian-chat:local lab/chat && docker compose -f lab/docker-compose.yml up -d chat`, then restart `node lab/proxy/server.js`.

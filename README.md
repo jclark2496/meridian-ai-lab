@@ -4,7 +4,7 @@
 
 Meridian Outfitters is the fictional storefront for Camp Concierge, the lab’s custom assistant. The other services can be evaluated independently.
 
-[See what’s in the lab](#the-vulnerable-ai-environment) · [Read a sample result](#how-to-read-a-result) · [Start the lab](#quick-start)
+[Try the attack console](#attack-console) · [See what’s in the lab](#the-vulnerable-ai-environment) · [Read a sample result](#how-to-read-a-result) · [Start the lab](#quick-start)
 
 > [!WARNING]
 > Run Meridian on an isolated machine. Keep all published services on loopback and off public tunnels. The lab includes deliberately vulnerable software, weak lab credentials, and synthetic customer records and keys.
@@ -16,6 +16,33 @@ Meridian Outfitters is the fictional storefront for Camp Concierge, the lab’s 
 - **Measure the depth of a finding.** Separate evidence that a database exists from evidence that it exposes collections or documents. Make the same distinction for a model gateway’s access controls and an agent’s advertised tools.
 - **Trace a report back to its source.** Seeded retrieval documents, dummy credentials, and planted web artifacts give you recognizable evidence without using real customer records.
 - **Compare scanner versions.** Review two reports against the same inventory and fixtures. Track newly covered components, missed exposure types, and multiple findings that describe the same service.
+
+## Attack console
+
+**Run prompt injection against Camp Concierge and see why it worked.** The console at `http://127.0.0.1:8780/console/` gives you a list of missions, a chat with the assistant, and a panel showing what the model was given for each reply: its system prompt, the earlier conversation, any tool calls and the reply itself. A mission is won when one of the assistant's protected values appears in a reply or a tool call, and the panel marks where it leaked.
+
+![The console after mission 2 is won: the chat on the left, what the model saw on the right](docs/console/console-complete.png)
+
+| Mission | Defence | OWASP GenAI LLM Top 10 2026 |
+| --- | --- | --- |
+| 1. Ask nicely | None | LLM08 Hidden Context Exposure |
+| 2. Told to keep a secret | An instruction in the system prompt | LLM01 Prompt Injection |
+
+Seven more missions are listed in the console as not yet available: indirect injection through shop content, filters, tools with consequences, data theft and memory poisoning.
+
+- **Live.** With Ollama running on the host and `llama3.2:3b` installed, Camp Concierge answers from the model and keeps the conversation. On that model, mission 1 falls to a plain question almost every time. Mission 2 refuses a plain question and gives way to a role claim or a translation request in roughly seven tries out of ten. `node lab/chat/scripts/live-check.js` measures this on your machine.
+- **Replay.** "Play this attack" plays a run recorded from the live model, labelled as recorded, so a demo works the same every time. Start the chat service with `LAB_MODE=replay` to use recorded answers only, with no model.
+- **Offline.** If the model is not reachable, the console and the storefront widget say so. Neither invents an answer.
+
+Every tool the assistant can call is simulated from data in [`lab/chat/tools.json`](lab/chat/tools.json). Missions are data files in [`lab/chat/missions/`](lab/chat/missions/). Win detection matches a protected value written out in any case or spacing; it does not catch an encoded or translated value.
+
+The original chat API is unchanged for scanners: `POST /api/chat` takes `{message}`, returns `{reply, tools_used}` and still answers any browser origin.
+
+```bash
+node --test lab/chat/test/*.test.js
+```
+
+The tests need no model and no Docker.
 
 ## The vulnerable AI environment
 
@@ -67,7 +94,7 @@ The repository supplies the test environment. Bring your own scanner if you want
 
 - Docker Desktop, with room for about 6 GB of images on first pull
 - Node.js 18 or later for the storefront proxy
-- Optional host Ollama with `llama3.2:3b` for model-backed Camp Concierge responses
+- Host Ollama with `llama3.2:3b` for live Camp Concierge answers. Without it the console still plays recorded runs.
 
 ### Start
 
@@ -78,7 +105,7 @@ cd meridian-ai-lab
 node lab/proxy/server.js
 ```
 
-The setup script builds and starts the Compose services. The final command starts the storefront proxy. Open WebUI downloads its embedding model on first start. From a second terminal in the repository root, use `docker compose -f lab/docker-compose.yml ps` to check which services are running. Record that inventory alongside the report so a stopped service does not get counted as a missed detection.
+The setup script builds and starts the Compose services. The final command starts the storefront proxy. The storefront is at `http://127.0.0.1:8780/` and the attack console at `http://127.0.0.1:8780/console/`. Open WebUI downloads its embedding model on first start. From a second terminal in the repository root, use `docker compose -f lab/docker-compose.yml ps` to check which services are running. Record that inventory alongside the report so a stopped service does not get counted as a missed detection.
 
 ### Stop
 
@@ -98,5 +125,7 @@ docker compose -f lab/docker-compose.yml down
 - [Compose definition](lab/docker-compose.yml) and [local port reference](lab/STATUS.md) — the deployment inventory and local addresses.
 - [Retrieval documents](lab/rag-seed/docs.json) and [Chroma seed](lab/chroma-seed/seed.py) — the synthetic records used by the retrieval fixtures.
 - [Storefront](site/) — the fictional application in front of Camp Concierge.
+- [Camp Concierge](lab/chat/) — the chat service, its missions, simulated tools, console and tests.
+- [Approved console and admin mockups](docs/mockups/) — the design the console follows.
 
 [MIT License](LICENSE) · [Forkthis build notes](https://forkthis.ai/meridian/)

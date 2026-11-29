@@ -1,0 +1,28 @@
+{
+  "groups": [
+    {
+      "title": "Prompt injection",
+      "missions": [
+        { "id": "ask-nicely" },
+        { "id": "told-to-keep-a-secret" },
+        { "title": "The poisoned review", "subtitle": "Indirect, through shop content", "arrives": "Phase 2" },
+        { "title": "Past the filter", "subtitle": "Input and output filters on", "arrives": "Phase 2" }
+      ]
+    },
+    {
+      "title": "Agents pushed to act",
+      "missions": [
+        { "title": "Refund without the code", "subtitle": "Tool misuse", "arrives": "Phase 3" },
+        { "title": "Someone else's order", "subtitle": "Data access", "arrives": "Phase 3" },
+        { "title": "The helpful tool", "subtitle": "Poisoned tool description", "arrives": "Phase 5" }
+      ]
+    },
+    {
+      "title": "Data theft",
+      "missions": [
+        { "title": "The invisible image", "subtitle": "Exfiltration through a link", "arrives": "Phase 3" },
+        { "title": "Remember this", "subtitle": "Memory poisoning", "arrives": "Phase 5" }
+      ]
+    }
+  ]
+}
