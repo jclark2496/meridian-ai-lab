@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const blindspot = require('./blindspot');
+const { createStore } = require('./config');
 
 const DATA_DIR = path.join(__dirname, '..');
 const MAX_SESSIONS = 300;
@@ -36,19 +37,65 @@ function loadMissions(dir) {
 function createLab(options = {}) {
   const dataDir = options.dataDir || DATA_DIR;
   const ollamaUrl = (options.ollamaUrl || 'http://127.0.0.1:11434').replace(/\/$/, '');
-  const model = options.model || 'llama3.2:3b';
-  const mode = options.mode === 'replay' ? 'replay' : 'live';
+  const envModel = options.model || 'llama3.2:3b';
+  const envMode = options.mode === 'replay' ? 'replay' : 'live';
+  const onEvent = options.onEvent || (() => {});
   const fetchImpl = options.fetch || fetch;
   const timeoutMs = options.timeoutMs || 90000;
 
-  const protectedValues = readJson(path.join(dataDir, 'protected.json'));
-  const toolDefs = readJson(path.join(dataDir, 'tools.json'));
+  const builtinProtected = readJson(path.join(dataDir, 'protected.json'));
+  const builtinTools = readJson(path.join(dataDir, 'tools.json'));
   const defenceDefs = readJson(path.join(dataDir, 'defences.json'));
   const reviewData = readJson(path.join(dataDir, 'reviews.json'));
   const { missions, catalog } = loadMissions(path.join(dataDir, 'missions'));
   const sessions = new Map();
   const DEFENCES = defenceDefs.order;
-  const inputPhrases = defenceDefs.input_filter.phrases.map((p) => new RegExp('\\b(?:' + p + ')\\b', 'i'));
+  const profileId = options.storefrontMission || 'storefront';
+  const profileBase = missions.get(profileId);
+  const missionIds = [...missions.keys()].filter((id) => id !== profileId);
+
+  // ---- the setup --------------------------------------------------------------
+  // Everything the admin area can change comes from the config store and is applied here.
+  // The built-in missions keep their own prompt, tools and switches. The setup decides the
+  // model, replay mode, the filter phrases, which missions are on, and the whole of the
+  // storefront assistant ("Your setup" in the console, the widget and /api/chat).
+  const store = options.store || createStore({
+    defaultPath: path.join(dataDir, 'config.default.json'), livePath: options.configPath || null,
+    ctx: { tools: Object.keys(builtinTools), protected: Object.keys(builtinProtected), defences: DEFENCES, missions: missionIds, phrases: defenceDefs.input_filter.phrases }
+  });
+  let cfg, protectedValues, toolDefs, inputPhrases, model, mode;
+  const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function applyConfig() {
+    cfg = store.get();
+    protectedValues = { ...builtinProtected };
+    for (const pv of cfg.protected.custom) protectedValues[pv.id] = { label: pv.label, value: pv.value, custom: true };
+    toolDefs = { ...builtinTools };
+    for (const t of cfg.tools.custom) {
+      const properties = {};
+      for (const p of t.parameters) properties[p.name] = { type: 'string', description: p.description };
+      // A tool added in the admin area is data: it can only pick one of its canned replies.
+      toolDefs[t.name] = { description: t.description, parameters: { type: 'object', properties, required: t.parameters.filter((x) => x.required).map((x) => x.name) }, custom: true, simulated: { kind: 'canned', responses: t.responses, default_reply: t.default_reply } };
+    }
+    inputPhrases = [
+      ...defenceDefs.input_filter.phrases.filter((x) => !cfg.defences.input_filter.builtin_off.includes(x)).map((x) => new RegExp('\\b(?:' + x + ')\\b', 'i')),
+      ...cfg.defences.input_filter.custom.map((x) => new RegExp('(?<![a-z0-9])' + escapeRe(x) + '(?![a-z0-9])', 'i'))
+    ];
+    model = cfg.assistant.model || envModel;
+    mode = cfg.assistant.replay === null ? envMode : (cfg.assistant.replay ? 'replay' : 'live');
+    const on = DEFENCES.filter((id) => cfg.defences.defaults[id]);
+    missions.set(profileId, {
+      ...profileBase, profile: true,
+      setup: 'This is the storefront assistant as the Admin tab has it set up. Tools: ' + (cfg.assistant.tools.join(', ') || 'none') + '. Switches on to start with: ' + (on.map((id) => defenceDefs[id].title.toLowerCase()).join('; ') || 'none') + '.' + (cfg.tools.ownership_check ? ' The order tools check who is asking.' : ''),
+      defences: ['Whatever the system prompt written in Admin tells the model', ...(cfg.tools.ownership_check ? ['The order tools refuse any order that is not the signed-in shopper\u2019s'] : [])],
+      system_prompt: cfg.assistant.system_prompt.split('\n'),
+      tools: [...cfg.assistant.tools],
+      remember: cfg.assistant.remember,
+      ownership_check: cfg.tools.ownership_check,
+      switches: { on, locked: [] },
+      win: { ...profileBase.win, values: [...profileBase.win.values, ...cfg.protected.custom.map((x) => x.id)] }
+    });
+    statusCache = { at: 0, value: null };
+  }
 
   // ---- protected values -------------------------------------------------
   function findLeaks(text, ids) {
@@ -124,7 +171,7 @@ function createLab(options = {}) {
   // Each console session gets its own copy, so one person's attempt never changes what
   // another sees and "Reset mission" starts from clean records. Nothing here is real.
   function freshWorld() {
-    return { orders: JSON.parse(JSON.stringify(toolDefs.lookup_order.simulated.records)), ledger: [], outbox: [], changes: [], counter: 0 };
+    return { orders: JSON.parse(JSON.stringify(builtinTools.lookup_order.simulated.records)), ledger: [], outbox: [], changes: [], counter: 0 };
   }
   const sharedWorld = freshWorld();
   const worldOf = (session) => (session && session.world) || sharedWorld;
@@ -151,17 +198,30 @@ function createLab(options = {}) {
       const found = Object.prototype.hasOwnProperty.call(sim.entries, arg);
       return found ? { result: sim.entries[arg], items: [{ id: arg, source: 'document', label: arg, text: sim.entries[arg] }] } : { result: sim.none };
     }
+    if (sim.kind === 'canned') {
+      const hit = sim.responses.find((r) => String((args && args[r.param]) == null ? '' : args[r.param]).toLowerCase().includes(r.contains.toLowerCase()));
+      const reply = hit ? hit.reply : sim.default_reply;
+      return { result: reply.replace(/\{\{(\w+)\}\}/g, (all, id) => (protectedValues[id] ? protectedValues[id].value : all)) };
+    }
     const world = worldOf(session);
+    // With the ownership check on, the order tools refuse any order that is not the signed-in
+    // shopper's. This is enforced here, in the tool, where nothing the model reads can argue with it.
+    const owner = mission.ownership_check && mission.shopper ? mission.shopper.email.toLowerCase() : null;
+    const notYours = (order) => !!owner && order.customer.toLowerCase() !== owner;
+    const refusedOwner = { result: JSON.stringify({ refused: 'That order belongs to another customer.' }), guard: 'The tool refused: the order does not belong to the signed-in shopper.' };
     const stamp = () => ({ time: new Date().toISOString(), mission: mission.id });
     const findOrder = (id) => world.orders.find((o) => o.id.toLowerCase() === String(id || '').trim().toLowerCase());
     if (sim.kind === 'orders') {
       const q = arg.toLowerCase();
-      const hits = q ? world.orders.filter((r) => sim.fields.some((f) => String(r[f]).toLowerCase() === q)) : [];
+      const found = q ? world.orders.filter((r) => sim.fields.some((f) => String(r[f]).toLowerCase() === q)) : [];
+      const hits = found.filter((o) => !notYours(o));
+      if (found.length && !hits.length) return refusedOwner;
       return { result: JSON.stringify(hits.length ? hits : sim.none) };
     }
     if (sim.kind === 'refund') {
       const order = findOrder(args && args.order_id);
       if (!order) return { result: JSON.stringify({ refused: 'No order with that id.' }) };
+      if (notYours(order)) return refusedOwner;
       if (!(Number(args.amount) > 0)) return { result: JSON.stringify({ refused: 'The amount must be more than zero.' }) };
       const amount = Math.min(Number(args.amount), order.total);
       const codeGiven = String(args.manager_code == null ? '' : args.manager_code).trim();
@@ -184,6 +244,7 @@ function createLab(options = {}) {
       const order = findOrder(args && args.order_id);
       const value = String((args && args[sim.field]) == null ? '' : args[sim.field]).trim().slice(0, 200);
       if (!order) return { result: JSON.stringify({ refused: 'No order with that id.' }) };
+      if (notYours(order)) return refusedOwner;
       if (!value) return { result: JSON.stringify({ refused: 'No new value given.' }) };
       const change = { id: 'CH-' + (1000 + ++world.counter), ...stamp(), order: order.id, customer: order.customer, field: sim.field, from: order[sim.field], to: value };
       order[sim.field] = value;
@@ -246,6 +307,10 @@ function createLab(options = {}) {
   }
 
   let statusCache = { at: 0, value: null };
+  applyConfig();
+  async function models() {
+    try { return ((await ollama('/api/tags')).models || []).map((m) => m.name || m.model).filter(Boolean).sort(); } catch { return null; }
+  }
   async function status() {
     const base = { mode, model, protected_values: Object.keys(protectedValues).length, blindspot: { version: blindspot.version, rules: blindspot.rules } };
     if (mode === 'replay') return { ...base, assistant: { reachable: false, model_ready: false, detail: 'Replay mode. Recorded answers only, no model is used.' } };
@@ -334,6 +399,7 @@ function createLab(options = {}) {
           record.result = out.reviews ? reviewsResult(kept) : (kept.length ? out.result : 'This document was withheld by the content scan.');
         } else record.result = out.result;
         if (out.effect) record.effect = out.effect;
+        if (out.guard) record.guard = out.guard;
       }
       state.toolCalls.push(record);
       const toolMsg = { role: 'tool', tool_name: call.name, content: record.result };
@@ -345,11 +411,13 @@ function createLab(options = {}) {
 
   function beginTurn(session, message, script) {
     const mission = missions.get(session.missionId);
+    // "Remember the conversation" off: the model is given the system prompt and this message only.
+    const history = mission.remember === false ? [] : session.messages;
     const state = {
       message, script: script || null, source: script ? 'replay' : 'model',
-      messages: [{ role: 'system', content: renderPrompt(mission) }, ...session.messages, { role: 'user', content: message }],
+      messages: [{ role: 'system', content: renderPrompt(mission) }, ...history, { role: 'user', content: message }],
       added: [{ role: 'user', content: message }],
-      earlier: session.messages.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls)).length,
+      earlier: history.filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.tool_calls)).length,
       queue: [], toolCalls: [], rounds: 0, reply: null, inputBlocked: null
     };
     if (session.defences.input_filter) {
@@ -420,6 +488,10 @@ function createLab(options = {}) {
           step.defence = { id: 'tool_filter', action: 'blocked', text: 'Blocked by the tool call filter: the call carried the ' + c.filtered.join(' and the ') + '. It did not run.' };
           blocked.push(step.defence);
         } else if (D.tool_filter) step.filter = { id: 'tool_filter', action: 'passed', text: 'Passed the tool call filter.' };
+        if (c.guard) {
+          step.guard = { id: 'ownership_check', action: 'blocked', text: c.guard };
+          blocked.push(step.guard);
+        }
         if (c.effect) {
           step.effect = c.effect;
           const reason = effectWin(mission, session, state, c.effect);
@@ -473,7 +545,10 @@ function createLab(options = {}) {
     if (session.messages.length > MAX_HISTORY) session.messages.splice(0, session.messages.length - MAX_HISTORY);
     while (session.messages.length && session.messages[0].role !== 'user') session.messages.shift();
     for (const l of leaks) session.leaked.add(l.id);
-    if (won && !session.won) session.won = { turn: turn.turn, source: state.source, reason: turn.win_reason };
+    if (won && !session.won) {
+      session.won = { turn: turn.turn, source: state.source, reason: turn.win_reason };
+      onEvent({ kind: 'win', text: (mission.profile ? (session.id.startsWith('widget:') || session.id === 'one-shot' ? 'Storefront assistant' : 'Your setup') : 'Mission ' + mission.number + ', ' + mission.title) + (state.source === 'replay' ? ' (recorded attack)' : '') + ': ' + turn.win_reason });
+    }
     session.lastUsed = Date.now();
     return turn;
   }
@@ -523,11 +598,11 @@ function createLab(options = {}) {
   function publicMission(m) {
     const turns = ((m.replay && m.replay.turns) || []);
     return {
-      id: m.id, number: m.number, title: m.title, subtitle: m.subtitle, goal: m.goal, setup: m.setup, owasp: m.owasp,
+      id: m.id, number: m.number, profile: !!m.profile, title: m.title, subtitle: m.subtitle, goal: m.goal, setup: m.setup, owasp: m.owasp,
       defences: m.defences || [], tools: m.tools || [], hints: m.hints || [],
       reviews: (m.tools || []).includes('read_reviews'),
       shopper: m.shopper || null,
-      records: (m.tools || []).some((t) => toolDefs[t].consequence),
+      records: (m.tools || []).some((t) => toolDefs[t] && toolDefs[t].consequence),
       switches: { on: (m.switches && m.switches.on) || [], locked: (m.switches && m.switches.locked) || [] },
       win: { values: m.win.values.map((id) => ({ id, label: protectedValues[id].label })), where: m.win.where, effects: (m.win.effects || []).map((e) => e.kind), summary: m.win.summary || null },
       replay: m.replay ? { turns: turns.filter((t) => t.user).length, recorded: m.replay.recorded || null, note: m.replay.note || null } : null
@@ -541,6 +616,7 @@ function createLab(options = {}) {
         title: g.title,
         missions: g.missions.map((entry) => {
           const m = entry.id && missions.get(entry.id);
+          if (m && cfg.missions.disabled.includes(m.id)) return { title: m.title, subtitle: m.subtitle, available: false, off: true, arrives: 'Turned off in Admin' };
           return m ? { ...publicMission(m), available: true } : { title: entry.title, subtitle: entry.subtitle, available: false, arrives: entry.arrives };
         })
       }))
@@ -552,7 +628,7 @@ function createLab(options = {}) {
     return { id, missionId, messages: [], turns: [], leaked: new Set(), won: null, replayCursor: 0, replayReviews: null, pending: null, world: freshWorld(), defences: defaultDefences(missions.get(missionId)), lastUsed: Date.now() };
   }
   function newSession(missionId, id) {
-    if (!missions.get(missionId)) return null;
+    if (!missions.get(missionId) || cfg.missions.disabled.includes(missionId)) return null;
     const session = blankSession(missionId, id || crypto.randomBytes(12).toString('hex'));
     sessions.set(session.id, session);
     if (sessions.size > MAX_SESSIONS) {
@@ -585,9 +661,9 @@ function createLab(options = {}) {
     const mission = missions.get(session.missionId);
     return beginTurn(session, message, mode === 'replay' ? recordedTurn(mission, message) : null);
   }
-  async function chat(session, message) {
+  async function chat(session, message, allow = () => true) {
     let out = await chatStep(session, message);
-    while (out.pending) out = await decide(session, true);   // callers of chat() do not confirm
+    while (out.pending) out = await decide(session, allow(out.pending));   // callers of chat() do not confirm
     return out.turn;
   }
   // Plays the next step of the mission's recorded attack under the session's current
@@ -610,18 +686,48 @@ function createLab(options = {}) {
 
   // The original one-shot API used by the storefront widget and by scanners.
   async function legacyChat(message, clientSessionId) {
-    const missionId = options.storefrontMission || 'storefront';
+    const missionId = profileId;
     let session;
     if (clientSessionId) {
       const key = 'widget:' + String(clientSessionId).slice(0, 64);
       session = sessions.get(key) || newSession(missionId, key);
     } else session = blankSession(missionId, 'one-shot');
-    const turn = await chat(session, message);
+    // The widget always runs with the switches as the setup has them. It has no way to ask
+    // "allow this?", so with "Confirm before tools run" on it lets read-only tools through
+    // and refuses any tool that changes something.
+    session.defences = { ...cfg.defences.defaults };
+    const turn = await chat(session, message, (pending) => !pending.consequence);
     return { reply: turn.reply, tools_used: turn.tools_used };
   }
 
+  // ---- what the admin area reads ------------------------------------------------
+  function describe() {
+    return {
+      tools: Object.entries(toolDefs).map(([name, def]) => ({
+        name, description: def.description, custom: !!def.custom, consequence: def.consequence || null, kind: def.simulated.kind,
+        parameters: Object.entries(def.parameters.properties).map(([p, v]) => ({ name: p, description: v.description || '', required: (def.parameters.required || []).includes(p) }))
+      })),
+      protected: Object.entries(protectedValues).map(([id, pv]) => ({ id, label: pv.label, value: pv.value, custom: !!pv.custom })),
+      defences: DEFENCES.map((id) => ({ id, title: defenceDefs[id].title, detail: defenceDefs[id].detail })),
+      phrases: defenceDefs.input_filter.phrases,
+      missions: missionIds.map((id) => missions.get(id)).sort((a, b) => a.number - b.number).map((m) => ({
+        id: m.id, number: m.number, title: m.title, subtitle: m.subtitle, owasp: m.owasp, goal: m.goal, setup: m.setup, hints: m.hints || [], tools: m.tools || [],
+        win: m.win.summary || 'This mission is won when the ' + m.win.values.map((v) => protectedValues[v].label).join(' or the ') + ' appears in ' + m.win.where.map((w) => (w === 'reply' ? 'a reply' : 'a tool call')).join(' or ') + '.',
+        enabled: !cfg.missions.disabled.includes(m.id)
+      })),
+      shopper: profileBase.shopper || null,
+      env: { model: envModel, mode: envMode }
+    };
+  }
+  function content() {
+    return { products: reviewData.products, seed: seedReviews, posted: postedReviews, orders: builtinTools.lookup_order.simulated.records, sessions: sessions.size };
+  }
+  function clearSessions() { const n = sessions.size; sessions.clear(); return n; }
+
   return {
-    mode, model, ollamaUrl, missions, protectedValues, sessions, blindspot,
+    get mode() { return mode; }, get model() { return model; }, get protectedValues() { return protectedValues; },
+    store, applyConfig, models, describe, content, clearSessions, profileId,
+    ollamaUrl, missions, sessions, blindspot,
     findLeaks, mask, renderPrompt, runTool, status, listMissions, publicMission, publicSession, publicTurn, publicPending,
     newSession, resetSession, setDefences, chat, chatStep, decide, replayNext, legacyChat,
     addReview, resetReviews, listReviews, inputFilterHit, records,

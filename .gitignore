@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 .DS_Store
 *.log
+# The lab's live setup, including the hashed admin passcode
+lab/chat/data/

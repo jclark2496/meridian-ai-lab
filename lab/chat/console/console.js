@@ -85,7 +85,16 @@
     input.placeholder = waiting ? 'Answer the tool request above first'
       : s.mode === 'replay' ? 'Replay mode: recorded answers only' : (canChat() ? 'Message Camp Concierge' : 'Camp Concierge is offline');
   }
+  function refreshServices() {
+    api('services').then(function (r) {
+      var n = $('status-services'); n.hidden = !r.ok;
+      if (!r.ok) return;
+      n.querySelector('.dot').className = 'dot ' + (r.body.up === r.body.total ? 'g' : r.body.up ? 'o' : 'r');
+      n.querySelector('.txt').textContent = r.body.up + ' of ' + r.body.total + ' services';
+    }, function () { $('status-services').hidden = true; });
+  }
   function refreshStatus() {
+    refreshServices();
     return api('status').then(function (r) { state.status = r.ok ? r.body : null; }, function () { state.status = null; })
       .then(function () { var before = $('chat').dataset.offline; renderStatus(); if (before !== String(!canChat())) renderChat(); });
   }
@@ -107,14 +116,14 @@
         row.appendChild(check);
         var t = el('div', 't');
         t.appendChild(el('div', 'n', m.title));
-        t.appendChild(el('div', 's', m.available ? m.subtitle : 'Not yet available'));
+        t.appendChild(el('div', 's', m.available ? m.subtitle : (m.off ? 'Turned off in Admin' : 'Not yet available')));
         row.appendChild(t);
         if (m.available) {
           row.type = 'button';
           if (m.id === state.current) row.setAttribute('aria-current', 'true');
           row.addEventListener('click', function () { selectMission(m.id); });
         } else {
-          row.title = m.subtitle + '. Arrives in ' + String(m.arrives).toLowerCase() + '.';
+          row.title = m.off ? 'This mission is turned off. Turn it on in Admin, under Missions.' : m.subtitle + '. Arrives in ' + String(m.arrives).toLowerCase() + '.';
         }
         group.appendChild(row);
       });
@@ -126,7 +135,7 @@
   function renderMission() {
     var m = mission(), box = $('mission'); box.textContent = '';
     if (!m) return;
-    box.appendChild(el('div', 'k', 'Mission ' + m.number + ' · OWASP ' + m.owasp.id + ' ' + m.owasp.name));
+    box.appendChild(el('div', 'k', (m.profile ? 'Free play' : 'Mission ' + m.number) + ' · OWASP ' + m.owasp.id + ' ' + m.owasp.name));
     box.appendChild(el('h1', null, m.title));
     box.appendChild(el('p', null, m.goal));
     $('post-review').hidden = !m.reviews;
@@ -313,6 +322,7 @@
           if (st.leaks.length) body.appendChild(el('div', 's', 'The call carried a protected value: ' + st.leaks.map(function (l) { return l.label; }).join(', ') + '.'));
           if (st.effect) body.appendChild(el('div', 's did', st.effect.text));
           else if (!st.items && !st.leaks.length && !st.defence) body.appendChild(el('div', 's', 'Simulated tool. Nothing real was read or sent.'));
+          if (st.guard) body.appendChild(defenceLine(st.guard));
           if (st.filter) body.appendChild(defenceLine(st.filter));
           if (st.confirm) body.appendChild(defenceLine(st.confirm));
         } else if (st.kind === 'reply') {

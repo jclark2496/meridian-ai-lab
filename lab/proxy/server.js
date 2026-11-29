@@ -7,6 +7,7 @@ const ROOT = process.env.SITE_ROOT || path.join(__dirname, '../../site');
 const PORT = Number(process.env.PORT || 8780);
 const HOST = process.env.HOST || '127.0.0.1';
 const CHAT = process.env.CHAT_URL || 'http://127.0.0.1:8781';
+const ADMIN = (process.env.ADMIN_URL || 'http://127.0.0.1:8781').replace(/\/$/, '');   // where a browser reaches the chat service
 const MIME = { '.html':'text/html; charset=utf-8', '.js':'application/javascript', '.css':'text/css', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.png':'image/png', '.svg':'image/svg+xml', '.json':'application/json', '.map':'application/json', '.env':'text/plain', '.txt':'text/plain', '.woff2':'font/woff2' };
 function send(res, code, body, headers = {}) {
   res.writeHead(code, headers); res.end(body);
@@ -40,6 +41,11 @@ const server = http.createServer((req, res) => {
   }
   if (req.url === '/healthz') return send(res, 200, '{"ok":true}', { 'Content-Type': 'application/json' });
   if (req.url.startsWith('/api/chat') && (req.method === 'POST' || req.method === 'GET')) return forward(req, res, '/api/chat', 'POST');
+  // The admin area is never served through this address. The storefront shares it, and the
+  // storefront is the deliberately weak part of the lab. Send people to the chat service itself.
+  const adminPath = new URL(req.url, 'http://x').pathname;
+  if (adminPath === '/api/admin' || adminPath.startsWith('/api/admin/')) return send(res, 404, JSON.stringify({ error: 'The admin API is not available on this address.' }), { 'Content-Type': 'application/json' });
+  if (adminPath === '/admin' || adminPath.startsWith('/admin/')) return req.method === 'GET' ? send(res, 302, '', { Location: ADMIN + '/admin/' }) : send(res, 404, 'not found');
   // The lab console and its API live in the chat service; pass them through so one address serves everything.
   const target = new URL(req.url, 'http://x');
   const pathname = target.pathname;

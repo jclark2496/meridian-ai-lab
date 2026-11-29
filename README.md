@@ -84,6 +84,43 @@ node --test lab/chat/test/*.test.js
 
 The tests need no model and no Docker.
 
+## Admin area
+
+**Change how the lab is set up from a page instead of editing files.** The admin area is at `http://127.0.0.1:8781/admin/` (the Admin tab in the console). The first visit asks you to set a passcode.
+
+![The Assistant page after applying the "Hardened" preset](docs/admin/preset-applied.png)
+
+| Page | What it does |
+| --- | --- |
+| Assistant | Pick the model from those installed in the local Ollama, turn conversation memory and replay mode on or off, edit the system prompt, add protected values, switch tools on or off, apply a preset |
+| Tools | See what each tool does, add a tool, and turn on the ownership check for the order tools |
+| Content and data | Read the reviews and fake orders, remove posted reviews, clear conversations |
+| Defences | Choose which switches start on, and edit the input filter's phrase list |
+| Missions | Turn missions on or off, and read each one's goal, hints and win rule |
+| Services | See which of the 13 services answer, with the commands to start or stop each. Reset, export and import the setup |
+| Activity log | Admin changes, missions won and refused requests |
+| Lab settings | Change the passcode, sign out, text size, where the setup is saved |
+
+- **The setup applies to the storefront assistant.** That is the chat widget, `/api/chat`, and "Your setup" under Free play in the console. The numbered missions keep their own prompt, tools and recordings. The model, replay mode, the filter phrase list and which missions are on apply everywhere.
+- **Three presets.** "Wide open" has every tool and no defence. "Typical deployment" adds an instruction and the two simple filters. "Hardened" keeps two read-only tools, turns every switch on, makes the order tools refuse any order that is not the signed-in shopper's, and takes the staff notes out of the prompt.
+- **The lab default is none of the three.** It is the setup the scanner baseline below was recorded against. "Reset lab to a clean state" returns to it. Reset before a scanner run you want to compare with the baseline.
+- **An added tool is data.** It has a name, a description, text parameters and replies you type in. It cannot run code, read a file or make a request.
+- **Services are status only.** The page never starts or stops anything and the chat service has no access to Docker.
+
+The setup is one JSON document. The default is `lab/chat/config.default.json`. Changes are saved to `lab/chat/data/config.live.json`, which is not in git (inside Docker it is in the `chat-data` volume). Every load and every write is validated, and unknown settings are refused.
+
+### How the admin area is kept closed
+
+The chat API answers any website on purpose. The admin API does not.
+
+- It answers only on this machine: a loopback connection and a `127.0.0.1` or `localhost` Host header. It is not served through the storefront address on port 8780.
+- It sends no CORS headers and refuses preflight requests.
+- It refuses any request a browser marks as coming from another site or another port.
+- It needs the passcode, stored as a salted scrypt hash. Five wrong passcodes pause sign-in for 30 seconds.
+- Every write needs the `X-Meridian-Admin` header, which carries the session token. There is no cookie.
+
+Two limits. Inside Docker the service cannot tell the host from another container on the lab network, so there the passcode is what stands between the other lab services and the admin API. If you forget the passcode, stop the chat service, delete the saved setup file (or the `chat-data` volume) and start again.
+
 ## The vulnerable AI environment
 
 | Components | What they let you evaluate |

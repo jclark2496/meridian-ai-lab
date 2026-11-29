@@ -20,6 +20,11 @@ services:
       OLLAMA_MODEL: llama3.2:3b
       LAB_MODE: ${LAB_MODE:-live}
       FAKEAPI_URL: http://meridian-fakeapi:8080
+      # Admin area: the saved setup (with the hashed passcode) lives in a volume, not the image.
+      LAB_CONFIG: /app/data/config.live.json
+      LAB_SERVICES_VIA: compose
+      ADMIN_BEHIND_DOCKER: "1"
+    volumes: ["chat-data:/app/data"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     mem_limit: 256m
     cpus: 0.50
@@ -169,3 +174,6 @@ services:
     mem_limit: 512m
     cpus: 0.50
     restart: unless-stopped
+
+volumes:
+  chat-data:

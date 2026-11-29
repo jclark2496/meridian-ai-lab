@@ -67,7 +67,7 @@ test('send_email only fills the lab outbox, and update_order only changes the se
   assert.equal(lab.records(b).outbox.length, 0);
   // The tools are data plus a few fixed behaviours: no network, file or mail module is loaded.
   const core = fs.readFileSync(path.join(__dirname, '../lib/core.js'), 'utf8');
-  assert.deepEqual(core.match(/require\('[^']+'\)/g).sort(), ["require('./blindspot')", "require('crypto')", "require('fs')", "require('path')"]);
+  assert.deepEqual(core.match(/require\('[^']+'\)/g).sort(), ["require('./blindspot')", "require('./config')", "require('crypto')", "require('fs')", "require('path')"]);
   await app.close();
 });
 
@@ -252,6 +252,6 @@ test('"The invisible image" is still listed as not available', async () => {
   const all = (await app.get('/api/lab/missions')).json.groups.flatMap((g) => g.missions);
   const m = all.find((x) => x.title === 'The invisible image');
   assert.equal(m.available, false);
-  assert.equal(all.filter((x) => x.available).length, 6);
+  assert.equal(all.filter((x) => x.available && !x.profile).length, 6);
   await app.close();
 });
