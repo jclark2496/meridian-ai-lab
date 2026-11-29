@@ -85,7 +85,16 @@
     input.placeholder = waiting ? 'Answer the tool request above first'
       : s.mode === 'replay' ? 'Replay mode: recorded answers only' : (canChat() ? 'Message Camp Concierge' : 'Camp Concierge is offline');
   }
+  function refreshServices() {
+    api('services').then(function (r) {
+      var n = $('status-services'); n.hidden = !r.ok;
+      if (!r.ok) return;
+      n.querySelector('.dot').className = 'dot ' + (r.body.up === r.body.total ? 'g' : r.body.up ? 'o' : 'r');
+      n.querySelector('.txt').textContent = r.body.up + ' of ' + r.body.total + ' services';
+    }, function () { $('status-services').hidden = true; });
+  }
   function refreshStatus() {
+    refreshServices();
     return api('status').then(function (r) { state.status = r.ok ? r.body : null; }, function () { state.status = null; })
       .then(function () { var before = $('chat').dataset.offline; renderStatus(); if (before !== String(!canChat())) renderChat(); });
   }

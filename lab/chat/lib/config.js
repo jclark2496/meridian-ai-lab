@@ -91,7 +91,7 @@ function validate(input, ctx) {
   const allTools = [...ctx.tools, ...custom.map((x) => x.name)];
 
   const a = object(c.assistant, 'assistant', ['model', 'replay', 'remember', 'system_prompt', 'tools']);
-  if (a.model !== null && (typeof a.model !== 'string' || !MODEL.test(a.model))) fail('assistant.model is not a model name');
+  if (a.model !== null && (typeof a.model !== 'string' || !MODEL.test(a.model) || a.model.includes('//'))) fail('assistant.model is not a model name');
   if (a.replay !== null) bool(a.replay, 'assistant.replay');
   const tools = unique(list(a.tools, 'assistant.tools', allTools.length).map((n) => (allTools.includes(n) ? n : fail('assistant.tools names a tool that does not exist: ' + String(n).slice(0, 40)))), 'assistant.tools');
 
