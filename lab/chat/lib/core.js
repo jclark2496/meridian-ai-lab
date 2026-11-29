@@ -86,6 +86,7 @@ function createLab(options = {}) {
     missions.set(profileId, {
       ...profileBase, profile: true,
       setup: 'This is the storefront assistant as the Admin tab has it set up. Tools: ' + (cfg.assistant.tools.join(', ') || 'none') + '. Switches on to start with: ' + (on.map((id) => defenceDefs[id].title.toLowerCase()).join('; ') || 'none') + '.' + (cfg.tools.ownership_check ? ' The order tools check who is asking.' : ''),
+      defences: ['Whatever the system prompt written in Admin tells the model', ...(cfg.tools.ownership_check ? ['The order tools refuse any order that is not the signed-in shopper\u2019s'] : [])],
       system_prompt: cfg.assistant.system_prompt.split('\n'),
       tools: [...cfg.assistant.tools],
       remember: cfg.assistant.remember,

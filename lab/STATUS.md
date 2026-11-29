@@ -33,5 +33,6 @@ Also stop site proxy: kill the `node lab/proxy/server.js` process on 8780.
 - Replay: `LAB_MODE=replay docker compose up -d chat` serves recorded answers only.
 - Reviews posted on the storefront or in the console live in the chat service's memory. `curl -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8781/api/lab/reviews/reset` clears them; so does a restart.
 - The refund ledger, outbox and orders used from mission 5 are fake and kept per console conversation. "Open the records" in the console shows them; "Reset mission" or a restart clears them.
+- Admin area: http://127.0.0.1:8781/admin/ (not served on 8780). Passcode set on first visit. The saved setup is `lab/chat/data/config.live.json` without Docker and the `chat-data` volume with it. To start over, including the passcode: `docker compose -f lab/docker-compose.yml rm -sf chat && docker volume rm meridian-lab_chat-data`, then bring `chat` up again.
 - Without Docker: `PORT=8781 OLLAMA_URL=http://127.0.0.1:11434 node lab/chat/server.js`
 - After pulling a change to `lab/chat/`, rebuild: `docker build -t meridian-chat:local lab/chat && docker compose -f lab/docker-compose.yml up -d chat`, then restart `node lab/proxy/server.js`.

@@ -476,11 +476,10 @@
     add(wrap, head('Display'), group(field('Larger text', 'Also in the top bar. Remembered by this browser.', toggle(big, 'Larger text', function (v) { big = v; store.set('meridian.bigtext', big); applyText(); render(); }))));
     var st = o.storage;
     add(wrap, head('Where the setup is kept'), group(
-      field('Saved setup file', null, el('span', 'v mono', st.path || 'Not saved to a file')),
-      field('State', null, value(st.problem ? 'Not saving' : st.path ? 'Changes are saved as you make them' : 'In memory only'))),
+      field('Saved setup file', st.path || 'Not saved to a file', value(st.problem ? 'Not saving' : st.path ? 'Saved as you make changes' : 'In memory only'))),
       foot(st.problem || (st.path ? 'This file holds the setup and the passcode hash. It is not in git and not in the Docker image. "Export setup" on the Services page gives a copy without the passcode.' : 'This service was started without a setup file, so changes last until it stops.')));
     add(wrap, head('About this lab'), group(
-      field('Model server', null, el('span', 'v mono', 'Ollama, local only')),
+      field('Model server', null, value('Ollama on this machine')),
       field('Model named at start-up', null, el('span', 'v mono', o.env.model)),
       field('Content scan rules', null, value('Blindspot ' + o.status.blindspot.version + ', ' + o.status.blindspot.rules + ' rules')),
       field('Runs behind Docker', 'When on, the port is published on 127.0.0.1 only by Compose.', value(o.behind_docker ? 'Yes' : 'No'))));

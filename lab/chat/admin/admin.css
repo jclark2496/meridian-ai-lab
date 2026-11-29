@@ -96,3 +96,4 @@ details.row[open] .chev { transform: rotate(90deg); }
 }
 .more p.pre, .rec .t .s { white-space: pre-wrap; }
 .row .n.plain { font-weight: 400; }
+.apage .field .l small { overflow-wrap: anywhere; }
