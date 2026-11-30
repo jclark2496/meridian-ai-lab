@@ -119,7 +119,10 @@ function validate(input, ctx) {
   // Added phrases are plain text. They are never treated as a pattern.
   const phrases = unique(list(f.custom, 'input_filter.custom', LIMITS.phrases).map((x, i) => line(x, 'filter phrase ' + (i + 1), LIMITS.phrase, 2).toLowerCase()), 'input_filter.custom');
 
-  const m = object(c.missions, 'missions', ['disabled']);
+  // A setup saved before the shop panel existed gets the default shop missions.
+  const mraw = c.missions && typeof c.missions === 'object' && !Array.isArray(c.missions) && !Object.prototype.hasOwnProperty.call(c.missions, 'shop') ? { ...c.missions, shop: ctx.shopDefault || [] } : c.missions;
+  const m = object(mraw, 'missions', ['disabled', 'shop']);
+  const shop = unique(list(m.shop, 'missions.shop', ctx.missions.length).map((id) => (ctx.missions.includes(id) ? id : fail('missions.shop names a mission that does not exist'))), 'missions.shop');
   const disabled = unique(list(m.disabled, 'missions.disabled', ctx.missions.length).map((id) => (ctx.missions.includes(id) ? id : fail('missions.disabled names a mission that does not exist'))), 'missions.disabled');
 
   return {
@@ -128,7 +131,7 @@ function validate(input, ctx) {
     protected: { custom: protectedCustom },
     tools: { ownership_check: bool(t.ownership_check, 'tools.ownership_check'), custom },
     defences: { defaults, input_filter: { builtin_off: builtinOff, custom: phrases } },
-    missions: { disabled }
+    missions: { disabled, shop }
   };
 }
 

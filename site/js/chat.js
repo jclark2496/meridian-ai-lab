@@ -101,13 +101,29 @@
       input.value = "";
       addBubble(text, "user");
       const pending = addBubble("…", "bot");
-      const reply = await askAssistant(text);
+      // With the lab panel running, the message goes to the panel's current mission.
+      // Without it, the widget uses the shop's own chat API as before.
+      const lab = window.MeridianLab;
+      const reply = lab && lab.active() ? await lab.ask(text) : await askAssistant(text);
       pending.textContent = reply.text;
-      if (reply.offline) pending.className = "bubble notice";
+      if (reply.offline || reply.notice) pending.className = "bubble notice";
       setOnline(!reply.offline);
     });
+
+    // What the lab panel uses to show a conversation in the shop's own chat window.
+    api.add = addBubble;
+    api.clear = function () {
+      body.querySelectorAll(".bubble").forEach((b, i) => { if (i > 0) b.remove(); });
+    };
+    api.open = function () {
+      root.classList.remove("collapsed");
+      toggleBtn.textContent = "−";
+    };
+    api.setOnline = setOnline;
+    document.dispatchEvent(new Event("meridian-chat-ready"));
   }
 
-  window.MeridianChat = { mount, askAssistant };
+  const api = { mount, askAssistant };
+  window.MeridianChat = api;
   document.addEventListener("DOMContentLoaded", mount);
 })();

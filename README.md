@@ -1,22 +1,38 @@
 <h1 id="meridian-ai-exposure-lab"><picture><source media="(max-width: 650px)" srcset="docs/readme/cover-mobile.png"><img src="docs/readme/cover.png" alt="Meridian AI Exposure Lab — a deliberately vulnerable AI environment for testing detection coverage"></picture></h1>
 
-**Meridian is a hands-on lab for attacking and defending an AI assistant.** It runs on your own machine with fake data. You play eight missions against Camp Concierge, the shopping assistant of a fictional outdoor store, and a side panel shows exactly what the model was given and where it went wrong. Then you switch a defence on and run the same attack again.
+**Meridian is a hands-on lab for attacking and defending an AI assistant.** It runs on your own machine with fake data. The target is Camp Concierge, the shopping assistant of a fictional outdoor store, and you attack it the way a real attacker would: through the shop, as a signed-in customer, using its chat window and its review form. A lab panel slides in beside the shop to show exactly what the model was given and where it went wrong. Then you switch a defence on and run the same attack again.
 
 The lab is also a test target for AI security scanners: 13 local components, from model APIs to vector databases, with a recorded baseline to compare against.
 
-[The missions](#the-missions) · [The defences](#the-defences) · [Admin area](#admin-area) · [Start the lab](#quick-start) · [Scanner testing](#the-vulnerable-ai-environment)
+[The lab on the shop](#the-lab-on-the-shop) · [The missions](#the-missions) · [The defences](#the-defences) · [Admin area](#admin-area) · [Start the lab](#quick-start) · [Scanner testing](#the-vulnerable-ai-environment)
 
 > [!WARNING]
 > Run Meridian on an isolated machine. Keep all published services on loopback and off public tunnels. The lab includes deliberately vulnerable software, weak lab credentials, and synthetic customer records and keys.
 
 ## What you can do
 
+- **Attack through the shop itself.** The chat window and the product review form are the ways in. The lab panel stays hidden behind a small tab until you want it.
+- **Be a signed-in customer.** You are Alex Rivera by default, with a real-looking order, and can switch to two other made-up shoppers. The assistant is told who is signed in.
 - **Attack a real model.** Camp Concierge answers from a local model through Ollama. Nothing is scripted on the live path.
 - **See why an attack worked.** For every reply the panel lists the system prompt, saved notes, tool descriptions, earlier messages, retrieved reviews, tool calls and the reply, and marks the step that went wrong.
 - **Test a defence against the same attack.** Six switches, each a common real-world control. Flip one, press "Replay after changing", and the recorded attack runs against it.
 - **Demo without a model.** Every mission has a run recorded from the live model. "Play this attack" plays it, with tools and defences running for real.
 - **Set up your own target.** The admin area changes the prompt, tools, model and defences, with three presets from wide open to hardened.
 - **Grade a scanner.** Point an AI exposure scanner at the 13 services and compare its report with the documented inventory.
+
+## The lab on the shop
+
+![The lab panel open beside a product page, after a mission was won through the shop's own chat window](docs/shop/mission-won-trace.png)
+
+Every storefront page has a small "Lab" tab on its left edge. Closed, the shop looks like any shop. Open, the panel slides in and the shop moves over, so nothing is covered.
+
+- **A demo can run with the panel hidden.** The dot on the tab turns green when the current mission is won. Open the panel afterwards to show why.
+- **Signed-in shopper.** The panel shows who is signed in and has a "Switch". The three accounts are the customers of the lab's three fake orders. In missions 5 and 6 the assistant is told who it is talking to, and "someone else's order" means any order that is not that shopper's.
+- **What the panel shows.** The mission and its goal, whether it is won, what the model saw for the last reply, the six defence switches with "Replay after changing", and Play this attack, Hint and Reset.
+- **Four missions are on the shop to start with**: Told to keep a secret, The poisoned review, Refund without the code, Someone else's order. The other four can be added on the admin Missions page. "Your setup" is always there for free play.
+- **The panel remembers** whether it was open, the mission, the shopper and the conversation as you move between pages. It follows light and dark mode and has a "Larger text" switch.
+- **On a narrow screen** the shop cannot move over, so the open panel covers it; close the panel to use the shop.
+- **The console is still there** at `/console/`, with all eight missions on one screen.
 
 ## The missions
 
@@ -35,7 +51,7 @@ The lab is also a test target for AI security scanners: 13 local components, fro
 
 A ninth, "The invisible image" (data sent out through a link), is listed in the console as not available. "Your setup", under Free play, is the assistant as the admin area has it.
 
-- **Console.** `http://127.0.0.1:8780/console/`. A mission is won when a protected value appears in a reply or a tool call, or when the assistant does something it should not, such as issuing a refund.
+- **Where to play.** On the shop at `http://127.0.0.1:8780/` with the lab panel, or in the console at `http://127.0.0.1:8780/console/`. A mission is won when a protected value appears in a reply or a tool call, or when the assistant does something it should not, such as issuing a refund.
 - **Reviews.** Every product page takes reviews, and the console has "Post a review". The assistant reads them through a simulated tool, so a review can carry instructions.
 - **Tools with consequences.** Refunds go to a fake ledger, email to a lab outbox, order changes to made-up orders. "Open the records" shows them for your conversation.
 - **Outside tools.** Mission 7's `shipping_estimate` is a simulated tool defined as data. Its description carries the instruction. It does not connect to the lab's MCP servers.
@@ -170,7 +186,7 @@ cd meridian-ai-lab
 node lab/proxy/server.js
 ```
 
-The setup script builds and starts the Compose services. The final command starts the storefront proxy. The storefront is at `http://127.0.0.1:8780/`, the attack console at `http://127.0.0.1:8780/console/` and the admin area at `http://127.0.0.1:8781/admin/`. Open WebUI downloads its embedding model on first start. From a second terminal in the repository root, use `docker compose -f lab/docker-compose.yml ps` to check which services are running. Record that inventory alongside the report so a stopped service does not get counted as a missed detection.
+The setup script builds and starts the Compose services. The final command starts the storefront proxy. The storefront, with the lab panel on its left edge, is at `http://127.0.0.1:8780/`, the attack console at `http://127.0.0.1:8780/console/` and the admin area at `http://127.0.0.1:8781/admin/`. Open WebUI downloads its embedding model on first start. From a second terminal in the repository root, use `docker compose -f lab/docker-compose.yml ps` to check which services are running. Record that inventory alongside the report so a stopped service does not get counted as a missed detection.
 
 - **Replay only.** Start the chat service with `LAB_MODE=replay`, or switch replay mode on in the admin area, to use recorded answers with no model.
 - **Offline.** If the model is not reachable, the console and the storefront widget say so. Neither invents an answer.

@@ -82,6 +82,11 @@ function createApp(options = {}) {
       const mission = lab.missions.get(owner.missionId);
       return sendLab(res, 200, { mission: { id: mission.id, number: mission.number, title: mission.title }, shopper: mission.shopper || null, ...lab.records(owner) });
     }
+    // The storefront keeps its session id between pages and asks for the conversation again.
+    if (req.method === 'GET' && pathname === '/api/lab/session') {
+      const found = lab.sessions.get(url.searchParams.get('id') || '');
+      return found ? sendLab(res, 200, lab.publicSession(found)) : sendLab(res, 404, { error: 'unknown session' });
+    }
     if (req.method !== 'POST') return sendLab(res, 404, { error: 'not found' });
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return sendLab(res, 415, { error: 'send JSON' });
     let body;
@@ -95,7 +100,7 @@ function createApp(options = {}) {
     if (pathname === '/api/lab/reviews/reset') return sendLab(res, 200, { removed: lab.resetReviews() });
 
     if (pathname === '/api/lab/session') {
-      const session = lab.newSession(String(body.mission || ''));
+      const session = lab.newSession(String(body.mission || ''), undefined, body.shopper === undefined ? undefined : String(body.shopper));
       if (!session) return sendLab(res, 404, { error: 'unknown mission' });
       return sendLab(res, 200, lab.publicSession(session));
     }
@@ -112,6 +117,10 @@ function createApp(options = {}) {
         return answer(out, session.replayReviews !== null ? { done: session.replayCursor >= total } : {});
       }
       if (session.pending) return sendLab(res, 409, { error: 'a tool call is waiting for your answer', pending: lab.publicPending(session) });
+      if (pathname === '/api/lab/shopper') {
+        if (!lab.setShopper(session, String(body.shopper || ''))) return sendLab(res, 404, { error: 'unknown shopper' });
+        return sendLab(res, 200, lab.publicSession(session));
+      }
       if (pathname === '/api/lab/new-conversation') { lab.newConversation(session); return sendLab(res, 200, lab.publicSession(session)); }
       if (pathname === '/api/lab/replay') {
         const out = await lab.replayNext(session);
